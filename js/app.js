@@ -8,6 +8,7 @@ import * as fb from './firebase.js';
 import { normalizeState, esc, toast } from './model.js';
 import { createView } from './view.js';
 import { createVerify } from './verify.js';
+import { createChat } from './chat.js';
 import { createRoom, initHost, myRooms } from './host.js';
 import { initCaptain } from './captain.js';
 
@@ -83,6 +84,9 @@ async function main_() {
 
   const view = createView(ctx);
   const verify = createVerify(ctx, document.getElementById('verify'));
+  const chat = createChat(ctx, document.getElementById('chat'));
+  ctx.on('state', chat.refresh);
+  ctx.on('seats', chat.refresh);
   const R = (p) => fb.ref(session.db, `rooms/${roomId}/${p}`);
 
   fb.onValue(R('state'), (s) => {
@@ -117,11 +121,28 @@ async function main_() {
 function renderLanding(session) {
   main.innerHTML = document.getElementById('tpl-landing').innerHTML;
   const keep = isolated ? '&iso=1' : '';
+  const PW_KEY = 'auction-create-pw';
+  const pwIn = document.getElementById('createPw');
+  const pwSave = document.getElementById('createPwSave');
+  try {
+    const saved = localStorage.getItem(PW_KEY);
+    if (saved) (pwIn.value = saved), (pwSave.checked = true);
+  } catch {}
+  pwIn.addEventListener('keydown', (e) => e.key === 'Enter' && document.getElementById('btnCreate').click());
   document.getElementById('btnCreate').addEventListener('click', async (e) => {
+    const pw = pwIn.value;
+    if (!pw) {
+      toast('방 만들기 비밀번호를 입력하세요', 'error');
+      return pwIn.focus();
+    }
     e.target.disabled = true;
     e.target.textContent = '방 만드는 중…';
     try {
-      const id = await createRoom(session);
+      const id = await createRoom(session, pw);
+      try {
+        if (pwSave.checked) localStorage.setItem(PW_KEY, pw);
+        else localStorage.removeItem(PW_KEY);
+      } catch {}
       location.href = `?room=${id}&role=host${keep}`;
     } catch (err) {
       console.error(err);

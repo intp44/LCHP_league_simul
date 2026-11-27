@@ -29,6 +29,10 @@
       <div class="card landing-card">
         <h1>롤 20인 내전 · 팀장 경매</h1>
         <p class="muted">팀장 4명 · 팀원 16명 · 팀당 1000골드 · 실시간 경매</p>
+        <div class="create-pw">
+          <input id="createPw" type="password" placeholder="방 만들기 비밀번호" autocomplete="current-password" />
+          <label class="chk small"><input type="checkbox" id="createPwSave" /> 이 브라우저에 기억</label>
+        </div>
         <button class="btn primary big" id="btnCreate">🎙 새 경매방 만들기 (진행자)</button>
         <p class="hint">방을 만든 이 브라우저가 <b>진행자(심판)</b>가 됩니다. 진행 중에는 이 브라우저를 계속 켜 두세요.</p>
         <hr />
@@ -53,6 +57,7 @@
           <div class="br-line"></div>
           <div class="br-sub">20인 내전 · 팀장 경매</div>
         </div>
+        <div class="br-credit">made by <b>외도제일검</b></div>
       </aside>
       <div class="col-main">
         <section class="card stage" id="stage">
@@ -85,6 +90,7 @@
           <div class="card-head"><h2>셔플 순서</h2><div class="tabs" id="orderTabs"></div></div>
           <ol class="order" id="orderList"></ol>
         </section>
+        <section class="card chat-card" id="chat"></section>
         <section class="card">
           <div class="card-head"><h2>경매 로그</h2></div>
           <ul class="log" id="logList"></ul>

@@ -7,6 +7,7 @@ import {
   esc,
   membersOf,
   slotsLeft,
+  teamCap,
   teamName,
   playerName,
   playerMemo,
@@ -115,11 +116,17 @@ export function createView(ctx) {
   function renderTeams(S) {
     const setup = S.phase === 'setup';
     const highTeam = S.phase === 'bidding' ? S.current?.high?.team : undefined;
-    $('teams').innerHTML = S.teams
-      .map((t0, i) => {
+    const shown = S.teams.map((t, i) => i).filter((i) => (setup ? true : S.teams[i].active !== false));
+    $('teams').style.setProperty('--n', shown.length);
+    $('teams').innerHTML = shown
+      .map((i) => {
+        const t0 = S.teams[i];
         const pv = setup ? ctx.setupPreview?.[i] : null;
+        const off = setup && pv && !pv.active;
         const t = pv ? { ...t0, name: pv.name || t0.name, captain: pv.captain || t0.captain } : t0;
-        const goldHtml = !setup
+        const goldHtml = off
+          ? `<b>—</b> 골드 <span class="tc-pre">제외</span>`
+          : !setup
           ? `<b>${t.gold}</b> 골드`
           : pv && pv.gold !== ''
             ? `<b>${esc(pv.gold)}</b> 골드 <span class="tc-pre">시작 예정</span>`
@@ -134,8 +141,12 @@ export function createView(ctx) {
               <span class="m-price">${m.random ? '랜덤 0' : m.price}</span></li>`
           )
           .join('');
-        const empties = Array.from({ length: Math.max(0, left) }, () => `<li class="empty">빈 자리</li>`).join('');
-        return `<div class="team-card ${highTeam === i ? 'leading' : ''} ${left <= 0 ? 'full' : ''} ${
+        const empties = setup
+          ? off
+            ? `<li class="empty">팀장을 비워 두면 이 팀은 빠집니다</li>`
+            : `<li class="empty">정원은 명단 확정 때 정해집니다</li>`
+          : Array.from({ length: Math.max(0, left) }, () => `<li class="empty">빈 자리</li>`).join('');
+        return `<div class="team-card ${off ? 'off' : ''} ${highTeam === i ? 'leading' : ''} ${left <= 0 ? 'full' : ''} ${
           ctx.role === 'captain' && ctx.team === i ? 'mine' : ''
         }" style="--tc:${TEAM_COLORS[i]}">
           <div class="tc-head">
@@ -145,7 +156,7 @@ export function createView(ctx) {
           <div class="tc-cap">👑 ${esc(t.captain || '팀장')}</div>
           <div class="tc-gold">${goldHtml}</div>
           <ul class="tc-members">${rows}${empties}</ul>
-          <div class="tc-foot">${left <= 0 ? '정원 완료' : `남은 자리 ${left} / ${MEMBERS_PER_TEAM}`}</div>
+          <div class="tc-foot">${setup ? (off ? '제외 예정' : '&nbsp;') : left <= 0 ? '정원 완료' : `남은 자리 ${left} / ${teamCap(t)}`}</div>
         </div>`;
       })
       .join('');
@@ -238,6 +249,7 @@ export function createView(ctx) {
     const box = $('presence');
     const chips = [`<span class="pchip ${p.host ? 'on' : ''}"><i></i>진행자</span>`];
     for (let i = 0; i < TEAM_COUNT; i++) {
+      if (S && S.phase !== 'setup' && S.teams[i].active === false) continue;
       const name = S ? teamName(S, i) : `${i + 1}팀`;
       chips.push(`<span class="pchip ${p[i] ? 'on' : ''}" style="--tc:${TEAM_COLORS[i]}"><i></i>${esc(name)}</span>`);
     }

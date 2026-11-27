@@ -18,6 +18,8 @@ import {
   clone,
   memberCount,
   slotsLeft,
+  teamCap,
+  activeTeamIdx,
   teamName,
   playerName,
   unsoldOf,
@@ -46,15 +48,25 @@ export function myRooms() {
   }
 }
 
-/** 새 방 생성: meta(진행자 UID)를 먼저 쓰고, 그다음 비밀 토큰과 초기 상태를 쓴다 */
-export async function createRoom({ db, uid }) {
-  for (let attempt = 0; attempt < 5; attempt++) {
+/**
+ * 새 방 생성: meta(진행자 UID)와 방 만들기 비밀번호(createProof)를 함께 쓰고, 그다음 비밀 토큰과 초기 상태를 쓴다.
+ * 비밀번호는 Firebase 콘솔의 config/createPassword 와 보안 규칙에서 비교한다 (사이트 코드에는 들어 있지 않음).
+ */
+export async function createRoom({ db, uid }, password) {
+  for (let attempt = 0; attempt < 3; attempt++) {
     const roomId = randomId(6);
     try {
-      await fb.set(fb.ref(db, `rooms/${roomId}/meta`), { hostUid: uid, createdAt: fb.serverTimestamp() });
+      await fb.update(fb.ref(db, `rooms/${roomId}`), {
+        meta: { hostUid: uid, createdAt: fb.serverTimestamp() },
+        createProof: String(password || ''),
+      });
     } catch (e) {
-      // 이미 있는 방 ID 면 규칙에서 거부됨 → 다른 ID 로 재시도
-      if (attempt === 4) throw e;
+      // 비밀번호가 틀렸거나(대부분) 드물게 방 ID 가 겹친 경우
+      if (attempt === 2 || /permission/i.test(e.code || e.message)) {
+        const err = new Error('비밀번호가 틀렸습니다');
+        err.code = 'bad-password';
+        throw err;
+      }
       continue;
     }
     const tokens = {};
@@ -174,6 +186,7 @@ export async function initHost(ctx, slot) {
     if (S.phase !== 'bidding' || !S.current) return '지금은 입찰 시간이 아닙니다';
     if (S.paused) return '일시정지 중입니다';
     if (!(team >= 0 && team < TEAM_COUNT)) return '잘못된 팀';
+    if (S.teams[team].active === false) return '이번 경매에 참여하지 않는 팀입니다';
     if (typeof req.ts !== 'number' || req.ts < (S.current.startedAt || 0)) return '이전 매물에 대한 입찰입니다';
     if (!S.current.deadline || req.ts > S.current.deadline) return '시간이 초과되었습니다';
     if (!Number.isInteger(amount) || amount < BID_STEP) return `최소 ${BID_STEP}골드 이상`;
@@ -181,7 +194,7 @@ export async function initHost(ctx, slot) {
     const high = S.current.high?.amount || 0;
     if (amount <= high) return `현재 최고가(${high})보다 높아야 합니다`;
     const t = S.teams[team];
-    if (memberCount(t) >= MEMBERS_PER_TEAM) return '팀원이 이미 꽉 찼습니다';
+    if (slotsLeft(t) <= 0) return '팀원이 이미 꽉 찼습니다';
     if (amount > t.gold) return `골드가 부족합니다 (보유 ${t.gold})`;
     return null;
   }
@@ -324,7 +337,7 @@ export async function initHost(ctx, slot) {
         phase: 'ready',
         round: 1,
         paused: false,
-        teams: teams.map((t) => ({ name: t.name, captain: t.captain, gold: t.gold ?? START_GOLD, members: {} })),
+        teams: teams.map((t) => ({ name: t.name, captain: t.captain, gold: t.gold ?? START_GOLD, members: {}, active: t.active, cap: t.cap })),
         players,
         orders: { r1: order },
         results: {},
@@ -333,8 +346,10 @@ export async function initHost(ctx, slot) {
         current: null,
         seq: 0,
       });
-      const goldLine = teams.map((t) => `${t.name} ${t.gold ?? START_GOLD}`).join(' · ');
+      const act = teams.filter((t) => t.active);
+      const goldLine = act.map((t) => `${t.name} ${t.gold ?? START_GOLD}`).join(' · ');
       await commit([
+        [`참가: 팀 ${act.length}개 · 팀원 ${pids.length}명 · 팀당 정원 ${act[0]?.cap ?? 0}명`, 'admin'],
         [`시작 골드: ${goldLine}`, 'admin'],
         [`명단 확정 · 1라운드 셔플 시드 해시 공개: ${hash.slice(0, 16)}…`, 'admin'],
       ], {
@@ -393,8 +408,8 @@ export async function initHost(ctx, slot) {
       S.teams.forEach((t, i) => {
         for (let k = 0; k < slotsLeft(t); k++) slots.push(i);
       });
-      if (slots.length !== players.length) {
-        throw new Error(`빈 자리(${slots.length})와 유찰자 수(${players.length})가 다릅니다. 팀원 상태를 확인하세요.`);
+      if (slots.length < players.length) {
+        throw new Error(`빈 자리(${slots.length})가 유찰자 수(${players.length})보다 적습니다. 팀원 상태를 확인하세요.`);
       }
       const seed = generateSeed();
       const hash = await sha256Hex(seed);
@@ -626,18 +641,18 @@ export async function initHost(ctx, slot) {
     const pv = (j, f) => draft?.players?.[j]?.[f] ?? S.players[pids[j]]?.[f] ?? '';
     box.innerHTML = `
       <form id="rosterForm" class="roster">
-        <h3>팀장 4명</h3>
+        <h3>팀장 (최대 ${TEAM_COUNT}명)</h3>
         <div class="roster-grid">
           ${Array.from({ length: TEAM_COUNT }, (_, i) => `
             <div class="rrow team-row" style="--tc:${TEAM_COLORS[i]}">
               <span class="idx team">${i + 1}</span>
               <input name="tname${i}" placeholder="팀 이름 (${DEFAULT_TEAM_NAMES[i]})" value="${esc(tv(i, 'name'))}" maxlength="12" />
-              <input name="tcap${i}" placeholder="팀장 이름" value="${esc(tv(i, 'captain'))}" required maxlength="20" />
-              <label class="gold-in" title="시작 골드 (${BID_STEP} 단위)"><input name="tgold${i}" type="number" inputmode="numeric" min="0" max="99990" step="${BID_STEP}" value="${esc(tv(i, 'gold'))}" required /><span>G</span></label>
+              <input name="tcap${i}" placeholder="팀장 이름 (비우면 이 팀 제외)" value="${esc(tv(i, 'captain'))}" maxlength="20" />
+              <label class="gold-in" title="시작 골드 (${BID_STEP} 단위)"><input name="tgold${i}" type="number" inputmode="numeric" min="0" max="99990" step="${BID_STEP}" value="${esc(tv(i, 'gold'))}" /><span>G</span></label>
             </div>`).join('')}
         </div>
-        <p class="muted small roster-note">팀마다 시작 골드를 다르게 정할 수 있습니다 (기본 ${START_GOLD}, ${BID_STEP} 단위). 확정하면 로그에 기록됩니다.</p>
-        <h3>팀원 16명
+        <p class="muted small roster-note">팀장 칸을 비워 둔 팀은 이번 경매에서 빠집니다 (최소 2팀). 팀마다 시작 골드를 다르게 정할 수 있습니다 (기본 ${START_GOLD}, ${BID_STEP} 단위).</p>
+        <h3>팀원 (최대 ${PLAYER_COUNT}명 · 빈 칸은 무시)
           <span class="h3-actions">
             <button type="button" class="btn sm ghost" id="btnPaste">한 번에 붙여넣기</button>
             <button type="button" class="btn sm ghost" id="btnSample">샘플 채우기</button>
@@ -651,7 +666,7 @@ export async function initHost(ctx, slot) {
           ${Array.from({ length: PLAYER_COUNT }, (_, j) => `
             <div class="rrow">
               <span class="idx">${j + 1}</span>
-              <input name="pname${j}" placeholder="이름" value="${esc(pv(j, 'name'))}" required maxlength="20" />
+              <input name="pname${j}" placeholder="이름" value="${esc(pv(j, 'name'))}" maxlength="20" />
               <input name="pmemo${j}" placeholder="희망 라인 - 하고싶은말 (선택)" value="${esc(pv(j, 'memo'))}" maxlength="60" />
             </div>`).join('')}
         </div>
@@ -674,7 +689,7 @@ export async function initHost(ctx, slot) {
     };
     const syncPreview = () => {
       const d = readForm();
-      ctx.setupPreview = d.teams.map((t, i) => ({ name: t.name || DEFAULT_TEAM_NAMES[i], captain: t.captain, gold: t.gold }));
+      ctx.setupPreview = d.teams.map((t, i) => ({ name: t.name || DEFAULT_TEAM_NAMES[i], captain: t.captain, gold: t.gold, active: !!t.captain }));
       ctx.emit('setupPreview');
       return d;
     };
@@ -719,17 +734,26 @@ export async function initHost(ctx, slot) {
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const d = readForm();
-      const names = d.players.map((p) => p.name);
-      if (names.some((n) => !n) || d.teams.some((t) => !t.captain)) return toast('이름을 모두 입력하세요', 'error');
-      const all = [...names, ...d.teams.map((t) => t.captain)];
+      const activeIdx = d.teams.map((t, i) => (t.captain ? i : -1)).filter((i) => i >= 0);
+      if (activeIdx.length < 2) return toast('팀장을 2명 이상 입력하세요', 'error');
+      const filled = d.players.filter((p) => p.name);
+      if (!filled.length) return toast('팀원을 1명 이상 입력하세요', 'error');
+      const orphan = d.players.findIndex((p) => !p.name && p.memo);
+      if (orphan >= 0) return toast(`${orphan + 1}번 팀원 칸에 이름 없이 메모만 있습니다`, 'error');
+      const names = filled.map((p) => p.name);
+      const all = [...names, ...activeIdx.map((i) => d.teams[i].captain)];
       if (new Set(all).size !== all.length && !confirm('중복된 이름이 있습니다. 그래도 진행할까요?')) return;
-      if (!confirm('명단을 확정하고 1라운드 셔플 순서를 공개할까요?')) return;
+      const cap = Math.ceil(filled.length / activeIdx.length);
+      if (!confirm(`팀 ${activeIdx.length}개 · 팀원 ${filled.length}명 (팀당 최대 ${cap}명)으로 확정하고 1라운드 셔플 순서를 공개할까요?`)) return;
       const golds = d.teams.map((t) => (t.gold === '' ? START_GOLD : Number(t.gold)));
-      const badGold = golds.findIndex((g) => !Number.isInteger(g) || g < 0 || g > 99990 || g % BID_STEP !== 0);
+      const badGold = golds.findIndex((g, i) => d.teams[i].captain && (!Number.isInteger(g) || g < 0 || g > 99990 || g % BID_STEP !== 0));
       if (badGold >= 0) return toast(`${badGold + 1}번 팀 시작 골드는 0~99990 사이 ${BID_STEP} 단위로 입력하세요`, 'error');
-      const teams = d.teams.map((t, i) => ({ name: t.name || DEFAULT_TEAM_NAMES[i], captain: t.captain, gold: golds[i] }));
+      const teams = d.teams.map((t, i) => {
+        const active = !!t.captain;
+        return { name: t.name || DEFAULT_TEAM_NAMES[i], captain: t.captain, gold: active ? golds[i] : 0, active, cap: active ? cap : 0 };
+      });
       const players = {};
-      d.players.forEach((p, j) => (players['p' + String(j).padStart(2, '0')] = { name: p.name, memo: p.memo }));
+      filled.forEach((p, j) => (players['p' + String(j).padStart(2, '0')] = { name: p.name, memo: p.memo }));
       confirmRoster(teams, players);
     });
   }
@@ -742,6 +766,7 @@ export async function initHost(ctx, slot) {
     const pres = ctx.presence || {};
     const rows = [];
     for (let i = 0; i < TEAM_COUNT; i++) {
+      if (S.teams[i].active === false) continue;
       const url = `${base}?room=${roomId}&role=captain&team=${i}&token=${tokens[i]}${iso}`;
       const seated = !!seats[i];
       const status = seated ? (pres[i] ? '<span class="good">● 연결됨</span>' : '<span class="muted">● 기기 등록됨(오프라인)</span>') : '<span class="muted">○ 미연결</span>';
@@ -774,7 +799,7 @@ export async function initHost(ctx, slot) {
   function renderGoldSelect() {
     const sel = $('#goldForm select');
     const v = sel.value;
-    sel.innerHTML = S.teams.map((t, i) => `<option value="${i}">${esc(t.name)} (${t.gold})</option>`).join('');
+    sel.innerHTML = activeTeamIdx(S).map((i) => `<option value="${i}">${esc(S.teams[i].name)} (${S.teams[i].gold})</option>`).join('');
     if (v) sel.value = v;
   }
   $('#goldForm').addEventListener('submit', (e) => {

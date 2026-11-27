@@ -37,6 +37,8 @@ export function normalizeState(raw) {
       captain: t.captain || '',
       gold: typeof t.gold === 'number' ? t.gold : START_GOLD,
       members: t.members || {},
+      active: t.active !== false, // 팀장을 비워 둔 팀은 false (경매에서 빠짐)
+      cap: typeof t.cap === 'number' ? t.cap : MEMBERS_PER_TEAM, // 이 팀의 팀원 정원
     };
   });
   s.players = s.players || {};
@@ -70,7 +72,9 @@ export function membersOf(team) {
     .sort((a, b) => (a.seq || 0) - (b.seq || 0));
 }
 export const memberCount = (team) => Object.keys(team.members || {}).length;
-export const slotsLeft = (team) => MEMBERS_PER_TEAM - memberCount(team);
+export const teamCap = (team) => (team.active === false ? 0 : typeof team.cap === 'number' ? team.cap : MEMBERS_PER_TEAM);
+export const slotsLeft = (team) => teamCap(team) - memberCount(team);
+export const activeTeamIdx = (S) => S.teams.map((t, i) => (t.active === false ? -1 : i)).filter((i) => i >= 0);
 export const teamName = (S, i) => S.teams[i]?.name || DEFAULT_TEAM_NAMES[i];
 export const playerName = (S, pid) => S.players[pid]?.name || pid;
 export const playerMemo = (S, pid) => S.players[pid]?.memo || '';

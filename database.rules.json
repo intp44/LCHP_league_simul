@@ -6,34 +6,28 @@
       "$room": {
         "meta": {
           ".read": "auth != null",
-          ".write": "auth != null && $room.matches(/^[A-Za-z0-9]{4,12}$/) && ((!data.exists() && newData.child('hostUid').val() === auth.uid) || (data.exists() && data.child('hostUid').val() === auth.uid && newData.child('hostUid').val() === auth.uid))"
+          ".write": "auth != null && $room.matches(/^[A-Za-z0-9]{4,12}$/) && ((!data.exists() && newData.child('hostUid').val() === auth.uid && root.child('config/createPassword').exists() && newData.parent().child('createProof').val() === root.child('config/createPassword').val()) || (data.exists() && data.child('hostUid').val() === auth.uid && newData.child('hostUid').val() === auth.uid))"
         },
-
         "secrets": {
           ".read": "auth != null && root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid",
           ".write": "auth != null && root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid"
         },
-
         "state": {
           ".read": "auth != null",
           ".write": "auth != null && root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid"
         },
-
         "log": {
           ".read": "auth != null",
           ".write": "auth != null && root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid"
         },
-
         "history": {
           ".read": "auth != null && root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid",
           ".write": "auth != null && root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid"
         },
-
         "bidResults": {
           ".read": "auth != null",
           ".write": "auth != null && root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid"
         },
-
         "seats": {
           ".read": "auth != null",
           "$team": {
@@ -41,13 +35,11 @@
             ".validate": "$team.matches(/^[0-3]$/) && newData.isString()"
           }
         },
-
         "seatProofs": {
           "$team": {
             ".write": "auth != null && (root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid || (newData.exists() && root.child('rooms').child($room).child('secrets/tokens').child($team).exists() && newData.val() === root.child('rooms').child($room).child('secrets/tokens').child($team).val() && newData.parent().parent().child('seats').child($team).val() === auth.uid))"
           }
         },
-
         "presence": {
           ".read": "auth != null",
           "host": {
@@ -59,19 +51,65 @@
             ".validate": "$team.matches(/^[0-3]$/) && newData.isBoolean()"
           }
         },
-
         "bidRequests": {
           ".read": "auth != null && root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid",
           ".write": "auth != null && root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid",
           "$req": {
             ".write": "auth != null && !data.exists() && newData.exists() && newData.child('team').isString() && newData.child('team').val().matches(/^[0-3]$/) && root.child('rooms').child($room).child('seats').child(newData.child('team').val()).val() === auth.uid",
             ".validate": "newData.hasChildren(['team', 'amount', 'ts', 'uid']) && newData.child('amount').isNumber() && newData.child('ts').val() === now && newData.child('uid').val() === auth.uid",
-            "team": { ".validate": true },
-            "amount": { ".validate": true },
-            "ts": { ".validate": true },
-            "uid": { ".validate": true },
-            "$other": { ".validate": false }
+            "team": {
+              ".validate": true
+            },
+            "amount": {
+              ".validate": true
+            },
+            "ts": {
+              ".validate": true
+            },
+            "uid": {
+              ".validate": true
+            },
+            "$other": {
+              ".validate": false
+            }
           }
+        },
+        "chat": {
+          ".read": "auth != null",
+          "$msg": {
+            ".write": "auth != null && ((!data.exists() && newData.exists() && newData.child('uid').val() === auth.uid) || (data.exists() && !newData.exists() && root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid))",
+            ".validate": "newData.hasChildren(['uid', 'name', 'text', 'ts', 'role']) && newData.child('ts').val() === now && newData.parent().parent().child('chatLast').child(auth.uid).val() === now",
+            "uid": {
+              ".validate": "newData.isString()"
+            },
+            "name": {
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 20"
+            },
+            "text": {
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 100"
+            },
+            "ts": {
+              ".validate": true
+            },
+            "role": {
+              ".validate": "newData.val() === 'viewer' || (newData.val() === 'host' && root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid) || (newData.val() === 'captain' && newData.parent().child('team').isString() && root.child('rooms').child($room).child('seats').child(newData.parent().child('team').val()).val() === auth.uid)"
+            },
+            "team": {
+              ".validate": "newData.isString() && newData.val().matches(/^[0-3]$/) && newData.parent().child('role').val() === 'captain'"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "chatLast": {
+          "$uid": {
+            ".write": "auth != null && $uid === auth.uid",
+            ".validate": "newData.val() === now && (!data.exists() || now - data.val() >= 1500)"
+          }
+        },
+        "createProof": {
+          ".write": "auth != null && !data.exists() && newData.isString() && root.child('config/createPassword').exists() && newData.val() === root.child('config/createPassword').val()"
         }
       }
     }

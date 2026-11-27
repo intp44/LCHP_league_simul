@@ -1,6 +1,6 @@
 // 팀장: 자리(seat)에 기기를 묶고, bidRequests 에 입찰 요청만 쓴다.
 import * as fb from './firebase.js';
-import { TEAM_COUNT, TEAM_COLORS, BID_STEP, MEMBERS_PER_TEAM, esc, memberCount, teamName, minBid, toast } from './model.js';
+import { TEAM_COUNT, TEAM_COLORS, BID_STEP, esc, memberCount, teamName, minBid, toast, slotsLeft, teamCap } from './model.js';
 import { remainingMs } from './view.js';
 
 export async function initCaptain(ctx, slot, params) {
@@ -113,7 +113,8 @@ export async function initCaptain(ctx, slot, params) {
     const rem = remainingMs(S);
     if (rem != null && rem <= 0) return '시간 종료';
     const t = S.teams[team];
-    if (memberCount(t) >= MEMBERS_PER_TEAM) return '팀원이 꽉 찼습니다';
+    if (t.active === false) return '이번 경매에 참여하지 않는 팀입니다';
+    if (slotsLeft(t) <= 0) return '팀원이 꽉 찼습니다';
     if (S.current.high?.team === team) return '현재 우리 팀이 최고 입찰 중';
     if (amount != null) {
       if (!Number.isInteger(amount) || amount % BID_STEP !== 0) return `${BID_STEP}골드 단위로 입력하세요`;
@@ -175,7 +176,7 @@ export async function initCaptain(ctx, slot, params) {
     lastSig = sig;
     $('bpTeam').textContent = `${teamName(S, team)} 팀장`;
     $('bpGold').textContent = t.gold;
-    $('bpSlots').textContent = `자리 ${memberCount(t)}/${MEMBERS_PER_TEAM}`;
+    $('bpSlots').textContent = S.phase === 'setup' ? '명단 확정 전' : `자리 ${memberCount(t)}/${teamCap(t)}`;
     const high = S.current?.high;
     const general = blockReason(S, null);
     let status;

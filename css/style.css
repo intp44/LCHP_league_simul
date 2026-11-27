@@ -140,6 +140,11 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
   filter: drop-shadow(0 2px 12px rgba(200, 162, 74, 0.35));
 }
 .br-line { width: 2px; height: 48px; background: linear-gradient(180deg, var(--accent), transparent); border-radius: 2px; }
+.br-credit {
+  position: absolute; left: 0; right: 0; bottom: 20px; text-align: center;
+  font-size: 0.68rem; letter-spacing: 0.06em; color: #5b6479; font-style: italic;
+}
+.br-credit b { color: var(--accent); font-style: normal; font-weight: 700; }
 .br-sub { writing-mode: vertical-rl; text-orientation: upright; font-size: 0.78rem; letter-spacing: 0.12em; color: var(--muted); }
 
 /* ---------- 진행자 보조 카드 (참가 링크 · 골드 조정) ---------- */
@@ -172,7 +177,8 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 @keyframes blink { 50% { opacity: 0.5; } }
 
 /* ---------- 팀 카드 ---------- */
-.teams { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.teams { display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.team-card.off { opacity: 0.45; border-top-style: dashed; }
 .team-card { background: var(--card); border: 1px solid var(--line); border-top: 4px solid var(--tc); border-radius: var(--radius); padding: 12px; transition: box-shadow 0.2s, transform 0.2s; }
 .team-card.leading { box-shadow: 0 0 0 2px var(--tc), 0 0 24px color-mix(in srgb, var(--tc) 45%, transparent); transform: translateY(-2px); }
 .team-card.mine { background: color-mix(in srgb, var(--tc) 8%, var(--card)); }
@@ -301,6 +307,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
   .br-title, .br-sub { writing-mode: horizontal-tb; }
   .br-title { font-size: 1.7rem; letter-spacing: 0.12em; }
   .br-line { width: 36px; height: 2px; background: linear-gradient(90deg, var(--accent), transparent); }
+  .br-credit { bottom: auto; top: 50%; left: auto; right: 22px; transform: translateY(-50%); }
 }
 @media (max-width: 1100px) {
   .layout { grid-template-columns: 1fr; }
@@ -311,6 +318,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
   .br-inner { padding: 10px 14px; gap: 10px; }
   .br-title { font-size: 1.3rem; }
   .br-line, .br-sub { display: none; }
+  .br-credit { right: 14px; font-size: 0.62rem; }
   .topbar { padding: 8px 10px; gap: 8px; }
   .presence { margin-left: 0; width: 100%; }
   .stage { padding: 14px; }
@@ -335,8 +343,36 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
   .btn.bid { padding: 16px 4px; }
 }
 @media (max-width: 420px) {
+  .br-credit { display: none; }
   .teams { grid-template-columns: 1fr 1fr; gap: 8px; }
   .team-card { padding: 10px; }
   .tc-members li { font-size: 0.8rem; padding: 4px 6px; }
 }
 .tc-pre { font-size: 0.72rem; color: var(--muted); font-weight: 600; margin-left: 4px; }
+
+/* ---------- 채팅 ---------- */
+.chat-list { list-style: none; margin: 0 0 10px; padding: 0; height: 260px; overflow-y: auto; font-size: 0.86rem; display: flex; flex-direction: column; gap: 2px; }
+.chat-list li { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: start; padding: 4px 6px; border-radius: 8px; }
+.chat-list li:hover { background: rgba(255, 255, 255, 0.03); }
+.chat-list li.mine { background: rgba(200, 162, 74, 0.08); }
+.chat-list li.chat-empty { display: block; text-align: center; padding: 20px 0; }
+.chat-list time { color: #5b6479; font-variant-numeric: tabular-nums; font-size: 0.75rem; padding-top: 2px; }
+.chat-body { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+.chat-name { color: #cbd5e1; margin-right: 6px; }
+.chat-text { color: var(--text); }
+.chat-badge { display: inline-block; font-size: 0.72rem; font-weight: 800; padding: 1px 7px; border-radius: 99px; margin-right: 5px; vertical-align: 1px; }
+.chat-badge.cap { color: #0b0f17; background: var(--tc); }
+.chat-badge.host { color: #fff; background: #7c3aed; }
+.chat-del { appearance: none; border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 0.75rem; padding: 2px 4px; opacity: 0; }
+.chat-list li:hover .chat-del { opacity: 1; }
+.chat-del:hover { color: var(--bad); }
+.chat-form { display: grid; grid-template-columns: 96px 1fr auto; gap: 6px; }
+.chat-form:has(.chat-nick.hidden) { grid-template-columns: 1fr auto; }
+.chat-form input { padding: 8px 10px; font-size: 0.88rem; }
+@media (hover: none) { .chat-del { opacity: 0.6; } }
+@media (max-width: 760px) {
+  .chat-list { height: 220px; }
+  .chat-form { grid-template-columns: 80px 1fr auto; }
+}
+.create-pw { display: grid; gap: 6px; margin-top: 20px; text-align: left; }
+.landing-card .create-pw + .btn.big { margin-top: 10px; }
