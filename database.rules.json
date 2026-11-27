@@ -1,0 +1,79 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      "$room": {
+        "meta": {
+          ".read": "auth != null",
+          ".write": "auth != null && $room.matches(/^[A-Za-z0-9]{4,12}$/) && ((!data.exists() && newData.child('hostUid').val() === auth.uid) || (data.exists() && data.child('hostUid').val() === auth.uid && newData.child('hostUid').val() === auth.uid))"
+        },
+
+        "secrets": {
+          ".read": "auth != null && root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid",
+          ".write": "auth != null && root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid"
+        },
+
+        "state": {
+          ".read": "auth != null",
+          ".write": "auth != null && root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid"
+        },
+
+        "log": {
+          ".read": "auth != null",
+          ".write": "auth != null && root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid"
+        },
+
+        "history": {
+          ".read": "auth != null && root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid",
+          ".write": "auth != null && root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid"
+        },
+
+        "bidResults": {
+          ".read": "auth != null",
+          ".write": "auth != null && root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid"
+        },
+
+        "seats": {
+          ".read": "auth != null",
+          "$team": {
+            ".write": "auth != null && (root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid || (newData.val() === auth.uid && (!data.exists() || data.val() === auth.uid) && newData.parent().parent().child('seatProofs').child($team).exists() && newData.parent().parent().child('seatProofs').child($team).val() === root.child('rooms').child($room).child('secrets/tokens').child($team).val()))",
+            ".validate": "$team.matches(/^[0-3]$/) && newData.isString()"
+          }
+        },
+
+        "seatProofs": {
+          "$team": {
+            ".write": "auth != null && (root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid || (newData.exists() && root.child('rooms').child($room).child('secrets/tokens').child($team).exists() && newData.val() === root.child('rooms').child($room).child('secrets/tokens').child($team).val() && newData.parent().parent().child('seats').child($team).val() === auth.uid))"
+          }
+        },
+
+        "presence": {
+          ".read": "auth != null",
+          "host": {
+            ".write": "auth != null && root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid",
+            ".validate": "newData.isBoolean()"
+          },
+          "$team": {
+            ".write": "auth != null && (root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid || root.child('rooms').child($room).child('seats').child($team).val() === auth.uid)",
+            ".validate": "$team.matches(/^[0-3]$/) && newData.isBoolean()"
+          }
+        },
+
+        "bidRequests": {
+          ".read": "auth != null && root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid",
+          ".write": "auth != null && root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid",
+          "$req": {
+            ".write": "auth != null && !data.exists() && newData.exists() && newData.child('team').isString() && newData.child('team').val().matches(/^[0-3]$/) && root.child('rooms').child($room).child('seats').child(newData.child('team').val()).val() === auth.uid",
+            ".validate": "newData.hasChildren(['team', 'amount', 'ts', 'uid']) && newData.child('amount').isNumber() && newData.child('ts').val() === now && newData.child('uid').val() === auth.uid",
+            "team": { ".validate": true },
+            "amount": { ".validate": true },
+            "ts": { ".validate": true },
+            "uid": { ".validate": true },
+            "$other": { ".validate": false }
+          }
+        }
+      }
+    }
+  }
+}

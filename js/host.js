@@ -1,0 +1,762 @@
+// 진행자 = 심판. 공식 경매 상태(state)는 오직 이 브라우저만 쓴다.
+// 팀장은 bidRequests 에 {team, amount, ts} 만 쓰고, 여기서 검사한 뒤 state 를 갱신한다.
+import * as fb from './firebase.js';
+import {
+  TEAM_COUNT,
+  PLAYER_COUNT,
+  MEMBERS_PER_TEAM,
+  START_GOLD,
+  BID_STEP,
+  FIRST_MS,
+  BID_MS,
+  GRACE_MS,
+  INTERLUDE_MS,
+  MIN_RESUME_MS,
+  TEAM_COLORS,
+  DEFAULT_TEAM_NAMES,
+  normalizeState,
+  clone,
+  memberCount,
+  slotsLeft,
+  teamName,
+  playerName,
+  unsoldOf,
+  esc,
+  randomId,
+  randomToken,
+  eventId,
+  toast,
+} from './model.js';
+import { generateSeed, sha256Hex, shuffleWithSeed, assignWithSeed } from './shuffle.js';
+
+const MY_ROOMS_KEY = 'auction-my-rooms';
+
+export function rememberRoom(roomId) {
+  try {
+    const list = JSON.parse(localStorage.getItem(MY_ROOMS_KEY) || '[]').filter((r) => r.id !== roomId);
+    list.unshift({ id: roomId, at: Date.now() });
+    localStorage.setItem(MY_ROOMS_KEY, JSON.stringify(list.slice(0, 10)));
+  } catch {}
+}
+export function myRooms() {
+  try {
+    return JSON.parse(localStorage.getItem(MY_ROOMS_KEY) || '[]');
+  } catch {
+    return [];
+  }
+}
+
+/** 새 방 생성: meta(진행자 UID)를 먼저 쓰고, 그다음 비밀 토큰과 초기 상태를 쓴다 */
+export async function createRoom({ db, uid }) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const roomId = randomId(6);
+    try {
+      await fb.set(fb.ref(db, `rooms/${roomId}/meta`), { hostUid: uid, createdAt: fb.serverTimestamp() });
+    } catch (e) {
+      // 이미 있는 방 ID 면 규칙에서 거부됨 → 다른 ID 로 재시도
+      if (attempt === 4) throw e;
+      continue;
+    }
+    const tokens = {};
+    for (let i = 0; i < TEAM_COUNT; i++) tokens[i] = randomToken(12);
+    await fb.update(fb.ref(db, `rooms/${roomId}`), {
+      'secrets/tokens': tokens,
+      state: { phase: 'setup', round: 1 },
+    });
+    rememberRoom(roomId);
+    return roomId;
+  }
+  throw new Error('방 생성 실패');
+}
+
+export async function initHost(ctx, slot) {
+  const { db, uid, roomId } = ctx;
+  const R = (p = '') => fb.ref(db, `rooms/${roomId}${p ? '/' + p : ''}`);
+
+  if (ctx.meta.hostUid !== uid) {
+    slot.innerHTML = `<section class="card error-card">
+      <h2>이 브라우저는 진행자가 아닙니다</h2>
+      <p>진행자 화면은 방을 만든 브라우저에서만 열 수 있습니다. (익명 로그인 정보가 브라우저에 저장되어 있어야 함)</p>
+      <p><a class="btn" href="?room=${esc(roomId)}&role=viewer">관전자로 보기</a></p></section>`;
+    return;
+  }
+  rememberRoom(roomId);
+
+  // ---------- 초기 로드 ----------
+  let S = normalizeState((await fb.get(R('state'))).val());
+  const tokens = (await fb.get(R('secrets/tokens'))).val() || {};
+  let active = true; // 이 탭이 현재 심판인지 (다른 탭이 열리면 false)
+  let connected = fb.isConnected();
+  let busy = false; // 비동기 작업 중에는 타이머/입찰 처리를 멈춤
+  let lastHistory = null;
+  const queue = [];
+  const sessionId = randomToken(6);
+
+  function commit(logs = [], extra = {}) {
+    const upd = { state: clone(S), ...extra };
+    for (const [text, type] of logs) {
+      const k = fb.push(R('log')).key;
+      upd['log/' + k] = { t: fb.serverTimestamp(), text, type: type || 'info' };
+    }
+    return fb.update(R(), upd).catch((e) => {
+      console.error(e);
+      toast('저장 실패: ' + e.message, 'error');
+    });
+  }
+
+  /** 되돌리기용 스냅샷. 진행 중이면 '일시정지 + 남은 시간' 형태로 저장 */
+  function snapshotOf(src, now = fb.serverNow()) {
+    const s = clone(src);
+    delete s.lastEvent;
+    if (s.phase === 'bidding') {
+      s.paused = true;
+      if (s.current && s.current.deadline) {
+        s.current.remainingMs = Math.max(MIN_RESUME_MS, s.current.deadline - now);
+        s.current.deadline = null;
+      }
+    }
+    return s;
+  }
+  function historyEntry(label, snap) {
+    const k = fb.push(R('history')).key;
+    return { ['history/' + k]: { label, at: fb.serverTimestamp(), state: snap } };
+  }
+
+  // 진행자 재접속(새로고침) → 자동 일시정지
+  if (S.phase === 'bidding' && !S.paused) {
+    const now = fb.serverNow();
+    S.paused = true;
+    if (S.current && S.current.deadline) {
+      S.current.remainingMs = Math.max(5000, S.current.deadline - now);
+      S.current.deadline = null;
+    }
+    await commit([['진행자 재접속 — 자동 일시정지', 'admin']]);
+  }
+  // 진행자가 없는 동안 쌓인 입찰 요청은 무효
+  await fb.set(R('bidRequests'), null);
+
+  // 탭 잠금: 가장 마지막에 연 탭만 심판
+  await fb.update(R('meta'), { hostSession: sessionId });
+  fb.onValue(R('meta/hostSession'), (s) => {
+    const v = s.val();
+    if (v && v !== sessionId && active) {
+      active = false;
+      showInactive();
+    }
+  });
+
+  // 접속 상태 + 끊겼다가 다시 연결되면 자동 일시정지
+  let everConnected = false;
+  let lost = false;
+  fb.onConnectionChange(async (c) => {
+    connected = c;
+    if (c) {
+      const pref = R('presence/host');
+      try {
+        await fb.onDisconnect(pref).remove();
+        await fb.set(pref, true);
+      } catch (e) {
+        console.error(e);
+      }
+      if (everConnected && lost && active && S.phase === 'bidding' && !S.paused) {
+        pause('진행자 연결 복구 — 자동 일시정지');
+      }
+      everConnected = true;
+      lost = false;
+      drain();
+    } else if (everConnected) lost = true;
+  });
+
+  // ---------- 입찰 처리 ----------
+  function validateBid(req) {
+    const team = Number(req.team);
+    const amount = req.amount;
+    if (S.phase !== 'bidding' || !S.current) return '지금은 입찰 시간이 아닙니다';
+    if (S.paused) return '일시정지 중입니다';
+    if (!(team >= 0 && team < TEAM_COUNT)) return '잘못된 팀';
+    if (typeof req.ts !== 'number' || req.ts < (S.current.startedAt || 0)) return '이전 매물에 대한 입찰입니다';
+    if (!S.current.deadline || req.ts > S.current.deadline) return '시간이 초과되었습니다';
+    if (!Number.isInteger(amount) || amount < BID_STEP) return `최소 ${BID_STEP}골드 이상`;
+    if (amount % BID_STEP !== 0) return `${BID_STEP}골드 단위로만 입찰할 수 있습니다`;
+    const high = S.current.high?.amount || 0;
+    if (amount <= high) return `현재 최고가(${high})보다 높아야 합니다`;
+    const t = S.teams[team];
+    if (memberCount(t) >= MEMBERS_PER_TEAM) return '팀원이 이미 꽉 찼습니다';
+    if (amount > t.gold) return `골드가 부족합니다 (보유 ${t.gold})`;
+    return null;
+  }
+
+  function processBid(snap) {
+    const req = snap.val() || {};
+    const team = Number(req.team);
+    const reason = validateBid(req);
+    const extra = { ['bidRequests/' + snap.key]: null };
+    if (team >= 0 && team < TEAM_COUNT) {
+      extra['bidResults/' + team] = { reqId: snap.key, ok: !reason, reason: reason || null, amount: req.amount ?? null };
+    }
+    if (reason) {
+      fb.update(R(), extra).catch((e) => console.error(e));
+      return;
+    }
+    const now = fb.serverNow();
+    S.current.high = { team, amount: req.amount };
+    S.current.deadline = now + BID_MS;
+    S.current.duration = BID_MS;
+    commit([[`${teamName(S, team)} ${req.amount}골드 입찰 (${playerName(S, S.current.pid)})`, 'bid']], extra);
+  }
+
+  function drain() {
+    while (queue.length && !busy && active && connected) processBid(queue.shift());
+  }
+  fb.onChildAdded(R('bidRequests'), (snap) => {
+    if (!active) return;
+    queue.push(snap);
+    drain();
+  });
+
+  // ---------- 매물 진행 ----------
+  function startNextLot(now) {
+    const order = S.orders['r' + S.round];
+    const i = S.cursor + 1;
+    if (i >= order.length) {
+      S.phase = 'roundEnd';
+      S.current = null;
+      const n = unsoldOf(S, S.round).length;
+      commit([[`${S.round}라운드 종료 — 유찰 ${n}명`, 'info']]);
+      return;
+    }
+    S.cursor = i;
+    const pid = order[i];
+    S.current = { pid, idx: i, high: null, deadline: now + FIRST_MS, duration: FIRST_MS, startedAt: now };
+    commit([[`${S.round}R ${i + 1}번 ${playerName(S, pid)} 경매 시작`, 'info']]);
+  }
+
+  function resolveLot(now) {
+    const cur = S.current;
+    const pid = cur.pid;
+    const r = S.round;
+    const key = 'r' + r;
+    const name = playerName(S, pid);
+    // 되돌리면 이 선수를 처음부터 다시 경매 (일시정지 상태)
+    const snap = snapshotOf(S, now);
+    snap.current = { pid, idx: cur.idx, high: null, deadline: null, remainingMs: FIRST_MS, duration: FIRST_MS, startedAt: cur.startedAt };
+    let label;
+    if (cur.high) {
+      const { team, amount } = cur.high;
+      const t = S.teams[team];
+      t.gold -= amount;
+      t.members[pid] = { price: amount, seq: ++S.seq, round: r };
+      S.results[key][pid] = { status: 'sold', team, price: amount };
+      label = `${r}R ${cur.idx + 1}번 ${name} → ${teamName(S, team)} ${amount}골드 낙찰`;
+      S.lastEvent = { id: eventId(), type: 'sold', pid, team, amount };
+      commitAfterResolve(label, 'sold', snap, now);
+    } else {
+      S.results[key][pid] = { status: 'unsold' };
+      label = `${r}R ${cur.idx + 1}번 ${name} 유찰`;
+      S.lastEvent = { id: eventId(), type: 'unsold', pid };
+      commitAfterResolve(label, 'unsold', snap, now);
+    }
+  }
+  function commitAfterResolve(label, type, snap, now) {
+    S.current = null;
+    S.nextAt = now + INTERLUDE_MS;
+    commit([[label, type]], historyEntry(label, snap));
+  }
+
+  function tick() {
+    if (!active || !connected || busy) return;
+    if (S.phase !== 'bidding' || S.paused) return;
+    const now = fb.serverNow();
+    if (S.current) {
+      if (S.current.deadline && now >= S.current.deadline + GRACE_MS) resolveLot(now);
+    } else if (now >= (S.nextAt || 0)) {
+      startNextLot(now);
+    }
+  }
+  setInterval(tick, 100);
+
+  // ---------- 진행자 액션 ----------
+  function pause(logText = '일시정지') {
+    if (S.phase !== 'bidding' || S.paused) return;
+    const now = fb.serverNow();
+    S.paused = true;
+    if (S.current && S.current.deadline) {
+      S.current.remainingMs = Math.max(0, S.current.deadline - now);
+      S.current.deadline = null;
+    }
+    commit([[logText, 'admin']]);
+  }
+  function resume() {
+    if (S.phase !== 'bidding' || !S.paused) return;
+    const now = fb.serverNow();
+    S.paused = false;
+    if (S.current) {
+      S.current.deadline = now + Math.max(S.current.remainingMs ?? FIRST_MS, MIN_RESUME_MS);
+      S.current.remainingMs = null;
+    } else {
+      S.nextAt = now + INTERLUDE_MS;
+    }
+    commit([['재개', 'admin']]);
+  }
+
+  async function withBusy(fn) {
+    if (busy) return;
+    busy = true;
+    try {
+      await fn();
+    } catch (e) {
+      console.error(e);
+      toast('오류: ' + e.message, 'error');
+    } finally {
+      busy = false;
+      renderControls(true);
+      drain();
+    }
+  }
+
+  async function confirmRoster(teams, players) {
+    await withBusy(async () => {
+      const seed = generateSeed();
+      const hash = await sha256Hex(seed);
+      const pids = Object.keys(players).sort();
+      const order = shuffleWithSeed(pids, seed);
+      S = normalizeState({
+        phase: 'ready',
+        round: 1,
+        paused: false,
+        teams: teams.map((t) => ({ name: t.name, captain: t.captain, gold: START_GOLD, members: {} })),
+        players,
+        orders: { r1: order },
+        results: {},
+        shuffle: { r1: { hash, input: pids } },
+        cursor: -1,
+        current: null,
+        seq: 0,
+      });
+      await commit([[`명단 확정 · 1라운드 셔플 시드 해시 공개: ${hash.slice(0, 16)}…`, 'admin']], {
+        'secrets/seeds': { r1: seed },
+        history: null,
+      });
+    });
+  }
+
+  async function backToSetup() {
+    if (!confirm('셔플을 취소하고 명단 수정으로 돌아갈까요? (취소 사실이 로그에 남고, 다시 확정하면 새 시드로 셔플합니다)')) return;
+    await withBusy(async () => {
+      const old = S.shuffle.r1?.hash || '';
+      S.phase = 'setup';
+      S.orders = { r1: [], r2: [] };
+      S.shuffle = {};
+      S.results = { r1: {}, r2: {}, r3: {} };
+      await commit([[`1라운드 셔플 취소(명단 수정) — 취소된 해시 ${old.slice(0, 16)}…`, 'admin']], {
+        'secrets/seeds': null,
+      });
+    });
+  }
+
+  function startRound() {
+    if (S.phase !== 'ready') return;
+    const now = fb.serverNow();
+    S.phase = 'bidding';
+    S.paused = false;
+    S.cursor = -1;
+    S.current = null;
+    S.nextAt = now + 1500;
+    commit([[`${S.round}라운드 경매 시작`, 'admin']]);
+  }
+
+  async function prepareRound2() {
+    await withBusy(async () => {
+      const input = unsoldOf(S, 1);
+      const seed = generateSeed();
+      const hash = await sha256Hex(seed);
+      S.round = 2;
+      S.phase = 'ready';
+      S.cursor = -1;
+      S.current = null;
+      S.orders.r2 = shuffleWithSeed(input, seed);
+      S.shuffle.r2 = { hash, input };
+      await commit([[`2라운드 셔플 (유찰자 ${input.length}명) · 시드 해시 공개: ${hash.slice(0, 16)}…`, 'admin']], {
+        'secrets/seeds/r2': seed,
+      });
+    });
+  }
+
+  async function prepareAssign() {
+    await withBusy(async () => {
+      const players = unsoldOf(S, 2);
+      const slots = [];
+      S.teams.forEach((t, i) => {
+        for (let k = 0; k < slotsLeft(t); k++) slots.push(i);
+      });
+      if (slots.length !== players.length) {
+        throw new Error(`빈 자리(${slots.length})와 유찰자 수(${players.length})가 다릅니다. 팀원 상태를 확인하세요.`);
+      }
+      const seed = generateSeed();
+      const hash = await sha256Hex(seed);
+      S.phase = 'assignReady';
+      S.shuffle.r3 = { hash, input: { players, slots } };
+      await commit([[`랜덤 배분 준비 (${players.length}명) · 시드 해시 공개: ${hash.slice(0, 16)}…`, 'admin']], {
+        'secrets/seeds/r3': seed,
+      });
+    });
+  }
+
+  async function revealSeeds() {
+    const seeds = (await fb.get(R('secrets/seeds'))).val() || {};
+    for (const k of ['r1', 'r2', 'r3']) if (S.shuffle[k] && seeds[k]) S.shuffle[k].seed = seeds[k];
+  }
+
+  async function runAssign() {
+    await withBusy(async () => {
+      const seed = (await fb.get(R('secrets/seeds/r3'))).val();
+      if (!seed) throw new Error('랜덤 배분 시드를 찾을 수 없습니다');
+      const { players, slots } = S.shuffle.r3.input;
+      const snap = snapshotOf(S);
+      const result = assignWithSeed(players, slots, seed);
+      const logs = [];
+      for (const { pid, team } of result) {
+        S.teams[team].members[pid] = { price: 0, seq: ++S.seq, round: 3, random: true };
+        S.results.r3[pid] = { status: 'random', team };
+        logs.push([`랜덤 배분: ${playerName(S, pid)} → ${teamName(S, team)} (0골드)`, 'sold']);
+      }
+      await revealSeeds();
+      S.phase = 'done';
+      S.current = null;
+      S.lastEvent = { id: eventId(), type: 'random' };
+      logs.push(['경매 종료 — 모든 시드 공개', 'admin']);
+      await commit(logs, historyEntry('랜덤 배분', snap));
+    });
+  }
+
+  async function finishAuction() {
+    await withBusy(async () => {
+      await revealSeeds();
+      S.phase = 'done';
+      S.current = null;
+      await commit([['경매 종료 — 모든 시드 공개', 'admin']]);
+    });
+  }
+
+  function adjustGold(team, delta, reason) {
+    const t = S.teams[team];
+    if (!Number.isInteger(delta) || delta === 0) return toast('변경할 골드를 정수로 입력하세요', 'error');
+    if (!reason) return toast('사유를 입력하세요', 'error');
+    if (t.gold + delta < 0) return toast('골드는 0 미만이 될 수 없습니다', 'error');
+    const label = `골드 조정: ${t.name} ${delta > 0 ? '+' : ''}${delta} (${reason}) → ${t.gold + delta}`;
+    const extra = historyEntry(label, snapshotOf(S));
+    t.gold += delta;
+    commit([[label, 'admin']], extra);
+    return true;
+  }
+
+  async function undo() {
+    if (!lastHistory) return;
+    if (!confirm(`되돌리기: "${lastHistory.label}"\n이 작업을 취소할까요? (진행 중이면 일시정지 상태로 복구됩니다)`)) return;
+    const target = lastHistory;
+    await withBusy(async () => {
+      const h = (await fb.get(R('history/' + target.key))).val();
+      if (!h) throw new Error('되돌릴 기록이 없습니다');
+      S = normalizeState(h.state);
+      if (S.phase === 'bidding') S.paused = true;
+      S.lastEvent = { id: eventId(), type: 'undo', text: h.label };
+      await commit([[`되돌리기: ${h.label}`, 'undo']], { ['history/' + target.key]: null });
+    });
+  }
+
+  async function releaseSeat(i) {
+    if (!confirm(`${teamName(S, i)} 팀장 기기 연결을 해제할까요? 해제 후 팀장 링크로 다시 접속한 첫 기기가 연결됩니다.`)) return;
+    await commit([[`${teamName(S, i)} 팀장 기기 연결 해제`, 'admin']], {
+      [`seats/${i}`]: null,
+      [`seatProofs/${i}`]: null,
+      [`presence/${i}`]: null,
+    });
+    toast('연결 해제됨');
+  }
+
+  // ---------- 진행자 패널 UI ----------
+  slot.innerHTML = `
+    <section class="card host-panel">
+      <div class="card-head"><h2>🎙 진행자 패널</h2><span class="muted small">방 코드 <b>${esc(roomId)}</b></span></div>
+      <div id="hpControls" class="hp-controls"></div>
+      <div id="hpSetup"></div>
+      <div class="inactive-overlay hidden" id="hpInactive">
+        <p>다른 탭(또는 기기)에서 진행자 화면이 열려 이 탭은 심판 역할을 멈췄습니다.</p>
+        <button class="btn primary" id="hpTakeover">이 탭에서 다시 진행</button>
+      </div>
+    </section>`;
+
+  // 참가 링크 · 골드 조정은 팀 목록 아래 별도 카드로 (자주 안 쓰는 기능)
+  const slotBottom = document.getElementById('roleSlotBottom');
+  slotBottom.innerHTML = `
+    <section class="card host-panel host-extra">
+      <details class="hp-sec" id="hpLinkSec" open>
+        <summary>참가 링크 · 팀장 기기 관리</summary>
+        <label class="chk"><input type="checkbox" id="hpIso" /> 로컬 테스트용 링크 (<code>&amp;iso=1</code>: 탭마다 별도 익명 계정)</label>
+        <div id="hpLinks"></div>
+      </details>
+      <details class="hp-sec" id="hpGoldSec">
+        <summary>골드 수동 조정</summary>
+        <form id="goldForm" class="gold-form">
+          <select name="team"></select>
+          <input name="delta" type="number" step="10" placeholder="+50 또는 -30" required />
+          <input name="reason" placeholder="사유 (로그에 기록됨)" required />
+          <button class="btn" type="submit">적용</button>
+        </form>
+      </details>
+    </section>`;
+
+  const $ = (sel) => slot.querySelector(sel) || slotBottom.querySelector(sel);
+
+  function showInactive() {
+    $('#hpInactive').classList.remove('hidden');
+  }
+  $('#hpTakeover').addEventListener('click', async () => {
+    await fb.update(R('meta'), { hostSession: randomToken(6) });
+    location.reload();
+  });
+
+  // 컨트롤 버튼 (상태가 바뀔 때만 다시 그림)
+  let ctrlSig = '';
+  function renderControls(force = false) {
+    const u1 = S.phase === 'roundEnd' ? unsoldOf(S, S.round).length : 0;
+    const sig = [S.phase, S.paused, S.round, u1, lastHistory?.key, busy].join('|');
+    if (!force && sig === ctrlSig) return;
+    ctrlSig = sig;
+    const b = [];
+    const dis = busy ? 'disabled' : '';
+    switch (S.phase) {
+      case 'setup':
+        b.push(`<p class="muted">아래에 명단을 입력하고 확정하면 1라운드 셔플 순서와 시드 해시가 공개됩니다.</p>`);
+        break;
+      case 'ready':
+        b.push(`<button class="btn primary big" data-act="start" ${dis}>▶ ${S.round}라운드 경매 시작</button>`);
+        if (S.round === 1) b.push(`<button class="btn ghost" data-act="back" ${dis}>명단 수정으로 돌아가기</button>`);
+        break;
+      case 'bidding':
+        b.push(
+          S.paused
+            ? `<button class="btn primary big" data-act="resume">▶ 재개</button>`
+            : `<button class="btn warn big" data-act="pause">⏸ 일시정지</button>`
+        );
+        break;
+      case 'roundEnd':
+        if (u1 === 0) b.push(`<button class="btn primary big" data-act="finish" ${dis}>🏁 경매 종료 (시드 공개)</button>`);
+        else if (S.round === 1)
+          b.push(`<button class="btn primary big" data-act="r2" ${dis}>🔀 2라운드 준비 (유찰 ${u1}명 셔플)</button>`);
+        else b.push(`<button class="btn primary big" data-act="assignPrep" ${dis}>🎲 랜덤 배분 준비 (유찰 ${u1}명)</button>`);
+        break;
+      case 'assignReady':
+        b.push(`<button class="btn primary big" data-act="assign" ${dis}>🎲 랜덤 배분 실행</button>`);
+        b.push(`<p class="muted small">시드 해시가 공개되었습니다. 실행하면 유찰자가 빈 자리에 0골드로 배분되고 모든 시드가 공개됩니다.</p>`);
+        break;
+      case 'done':
+        b.push(`<p class="good">경매가 종료되었습니다. 모든 시드가 공개되었습니다.</p>`);
+        break;
+    }
+    if (lastHistory) {
+      b.push(`<button class="btn ghost" data-act="undo" ${dis} title="${esc(lastHistory.label)}">↶ 되돌리기: ${esc(
+        lastHistory.label.length > 28 ? lastHistory.label.slice(0, 28) + '…' : lastHistory.label
+      )}</button>`);
+    }
+    $('#hpControls').innerHTML = b.join('');
+    $('#hpGoldSec').classList.toggle('hidden', S.phase === 'setup');
+    renderSetup();
+  }
+  $('#hpControls').addEventListener('click', (e) => {
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (!act || !active) return;
+    ({
+      start: startRound,
+      back: backToSetup,
+      pause: () => pause(),
+      resume,
+      r2: prepareRound2,
+      assignPrep: prepareAssign,
+      assign: () => confirm('랜덤 배분을 실행할까요?') && runAssign(),
+      finish: () => confirm('경매를 종료하고 시드를 공개할까요?') && finishAuction(),
+      undo,
+    })[act]?.();
+  });
+
+  // 명단 입력 폼
+  const DRAFT_KEY = 'auction-roster-' + roomId;
+  let setupShown = false;
+  function renderSetup() {
+    const box = $('#hpSetup');
+    if (S.phase !== 'setup') {
+      box.innerHTML = '';
+      setupShown = false;
+      return;
+    }
+    if (setupShown) return;
+    setupShown = true;
+    let draft = null;
+    try {
+      draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+    } catch {}
+    const pids = Object.keys(S.players).sort();
+    const tv = (i, f) => draft?.teams?.[i]?.[f] ?? (f === 'name' ? (S.teams[i].name !== DEFAULT_TEAM_NAMES[i] ? S.teams[i].name : '') : S.teams[i].captain) ?? '';
+    const pv = (j, f) => draft?.players?.[j]?.[f] ?? S.players[pids[j]]?.[f] ?? '';
+    box.innerHTML = `
+      <form id="rosterForm" class="roster">
+        <h3>팀장 4명</h3>
+        <div class="roster-grid">
+          ${Array.from({ length: TEAM_COUNT }, (_, i) => `
+            <div class="rrow" style="--tc:${TEAM_COLORS[i]}">
+              <span class="idx team">${i + 1}</span>
+              <input name="tname${i}" placeholder="팀 이름 (기본 ${DEFAULT_TEAM_NAMES[i]})" value="${esc(tv(i, 'name'))}" maxlength="12" />
+              <input name="tcap${i}" placeholder="팀장 이름" value="${esc(tv(i, 'captain'))}" required maxlength="20" />
+            </div>`).join('')}
+        </div>
+        <h3>팀원 16명
+          <span class="h3-actions">
+            <button type="button" class="btn sm ghost" id="btnPaste">한 번에 붙여넣기</button>
+            <button type="button" class="btn sm ghost" id="btnSample">샘플 채우기</button>
+          </span>
+        </h3>
+        <div id="pasteBox" class="hidden">
+          <textarea id="pasteArea" rows="6" placeholder="한 줄에 한 명씩: 이름 / 메모\n예) 홍길동 / 미드 다이아"></textarea>
+          <button type="button" class="btn sm" id="btnPasteApply">적용</button>
+        </div>
+        <div class="roster-grid">
+          ${Array.from({ length: PLAYER_COUNT }, (_, j) => `
+            <div class="rrow">
+              <span class="idx">${j + 1}</span>
+              <input name="pname${j}" placeholder="이름" value="${esc(pv(j, 'name'))}" required maxlength="20" />
+              <input name="pmemo${j}" placeholder="주 포지션 / 티어 (선택)" value="${esc(pv(j, 'memo'))}" maxlength="30" />
+            </div>`).join('')}
+        </div>
+        <button type="submit" class="btn primary big">✅ 명단 확정 &amp; 1라운드 셔플</button>
+      </form>`;
+    const form = $('#rosterForm');
+    const readForm = () => {
+      const f = new FormData(form);
+      return {
+        teams: Array.from({ length: TEAM_COUNT }, (_, i) => ({
+          name: String(f.get('tname' + i) || '').trim(),
+          captain: String(f.get('tcap' + i) || '').trim(),
+        })),
+        players: Array.from({ length: PLAYER_COUNT }, (_, j) => ({
+          name: String(f.get('pname' + j) || '').trim(),
+          memo: String(f.get('pmemo' + j) || '').trim(),
+        })),
+      };
+    };
+    form.addEventListener('input', () => {
+      try {
+        localStorage.setItem(DRAFT_KEY, JSON.stringify(readForm()));
+      } catch {}
+    });
+    $('#btnPaste').addEventListener('click', () => $('#pasteBox').classList.toggle('hidden'));
+    $('#btnPasteApply').addEventListener('click', () => {
+      const lines = $('#pasteArea').value.split('\n').map((l) => l.trim()).filter(Boolean);
+      lines.slice(0, PLAYER_COUNT).forEach((line, j) => {
+        const [name, ...rest] = line.split(/\s*[\/\t,|]\s*/);
+        form.elements['pname' + j].value = name || '';
+        form.elements['pmemo' + j].value = rest.join(' / ');
+      });
+      form.dispatchEvent(new Event('input'));
+      $('#pasteBox').classList.add('hidden');
+    });
+    $('#btnSample').addEventListener('click', () => {
+      const pos = ['탑', '정글', '미드', '원딜', '서폿'];
+      const tier = ['아이언', '브론즈', '실버', '골드', '플래티넘', '에메랄드', '다이아'];
+      const caps = ['가렌', '아리', '리신', '징크스'];
+      for (let i = 0; i < TEAM_COUNT; i++) {
+        form.elements['tname' + i].value = DEFAULT_TEAM_NAMES[i];
+        form.elements['tcap' + i].value = caps[i];
+      }
+      for (let j = 0; j < PLAYER_COUNT; j++) {
+        form.elements['pname' + j].value = `선수${String(j + 1).padStart(2, '0')}`;
+        form.elements['pmemo' + j].value = `${pos[j % 5]} / ${tier[(j * 3) % tier.length]}`;
+      }
+      form.dispatchEvent(new Event('input'));
+    });
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const d = readForm();
+      const names = d.players.map((p) => p.name);
+      if (names.some((n) => !n) || d.teams.some((t) => !t.captain)) return toast('이름을 모두 입력하세요', 'error');
+      const all = [...names, ...d.teams.map((t) => t.captain)];
+      if (new Set(all).size !== all.length && !confirm('중복된 이름이 있습니다. 그래도 진행할까요?')) return;
+      if (!confirm('명단을 확정하고 1라운드 셔플 순서를 공개할까요?')) return;
+      const teams = d.teams.map((t, i) => ({ name: t.name || DEFAULT_TEAM_NAMES[i], captain: t.captain }));
+      const players = {};
+      d.players.forEach((p, j) => (players['p' + String(j).padStart(2, '0')] = { name: p.name, memo: p.memo }));
+      confirmRoster(teams, players);
+    });
+  }
+
+  // 링크 + 기기 관리
+  const base = location.origin + location.pathname;
+  function renderLinks() {
+    const iso = $('#hpIso').checked ? '&iso=1' : '';
+    const seats = ctx.seats || {};
+    const pres = ctx.presence || {};
+    const rows = [];
+    for (let i = 0; i < TEAM_COUNT; i++) {
+      const url = `${base}?room=${roomId}&role=captain&team=${i}&token=${tokens[i]}${iso}`;
+      const seated = !!seats[i];
+      const status = seated ? (pres[i] ? '<span class="good">● 연결됨</span>' : '<span class="muted">● 기기 등록됨(오프라인)</span>') : '<span class="muted">○ 미연결</span>';
+      rows.push(`<div class="link-row" style="--tc:${TEAM_COLORS[i]}">
+        <div class="lr-top"><span class="team-chip sm">${esc(teamName(S, i))} 팀장</span>${status}
+          ${seated ? `<button class="btn sm ghost" data-release="${i}">연결 해제</button>` : ''}</div>
+        <div class="row"><input readonly value="${esc(url)}" /><button class="btn sm" data-copy="${esc(url)}">복사</button></div>
+      </div>`);
+    }
+    const vurl = `${base}?room=${roomId}&role=viewer${iso}`;
+    rows.push(`<div class="link-row"><div class="lr-top"><span class="team-chip sm" style="--tc:#8b93a7">관전자</span><span class="muted small">누구나 공유 가능</span></div>
+      <div class="row"><input readonly value="${esc(vurl)}" /><button class="btn sm" data-copy="${esc(vurl)}">복사</button></div></div>`);
+    rows.push(`<p class="muted small">⚠️ 팀장 링크에는 비밀 토큰이 들어 있습니다. 해당 팀장에게만 따로 보내세요.</p>`);
+    $('#hpLinks').innerHTML = rows.join('');
+  }
+  $('#hpIso').addEventListener('change', renderLinks);
+  $('#hpLinks').addEventListener('click', (e) => {
+    const c = e.target.closest('[data-copy]');
+    if (c) {
+      navigator.clipboard.writeText(c.dataset.copy).then(
+        () => toast('복사됨'),
+        () => toast('복사 실패 — 직접 선택해서 복사하세요', 'error')
+      );
+    }
+    const r = e.target.closest('[data-release]');
+    if (r) releaseSeat(Number(r.dataset.release));
+  });
+
+  // 골드 조정
+  function renderGoldSelect() {
+    const sel = $('#goldForm select');
+    const v = sel.value;
+    sel.innerHTML = S.teams.map((t, i) => `<option value="${i}">${esc(t.name)} (${t.gold})</option>`).join('');
+    if (v) sel.value = v;
+  }
+  $('#goldForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!active) return;
+    const f = new FormData(e.target);
+    const ok = adjustGold(Number(f.get('team')), Number(f.get('delta')), String(f.get('reason') || '').trim());
+    if (ok) e.target.reset();
+  });
+
+  // 되돌리기 대상(가장 최근 스냅샷)
+  fb.onValue(fb.query(R('history'), fb.limitToLast(1)), (s) => {
+    let last = null;
+    s.forEach((c) => {
+      last = { key: c.key, label: c.val()?.label || '' };
+    });
+    lastHistory = last;
+    renderControls();
+  });
+
+  ctx.on('state', () => {
+    renderControls();
+    renderGoldSelect();
+    renderLinks();
+  });
+  ctx.on('seats', renderLinks);
+  ctx.on('presence', renderLinks);
+  renderControls(true);
+  renderGoldSelect();
+  renderLinks();
+}

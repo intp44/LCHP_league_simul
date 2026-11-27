@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>내전 팀장 경매</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚔️</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;800&display=swap" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./">⚔️ <span>팀장 경매</span></a>
+    <div class="room-info" id="roomInfo"></div>
+    <div class="presence" id="presence"></div>
+  </header>
+
+  <main id="main">
+    <div class="center-msg">불러오는 중…</div>
+  </main>
+
+  <div id="fx" class="fx" aria-hidden="true"></div>
+  <div id="toast" class="toast"></div>
+
+  <!-- 첫 화면 -->
+  <template id="tpl-landing">
+    <section class="landing">
+      <div class="card landing-card">
+        <h1>롤 20인 내전 · 팀장 경매</h1>
+        <p class="muted">팀장 4명 · 팀원 16명 · 팀당 1000골드 · 실시간 경매</p>
+        <button class="btn primary big" id="btnCreate">🎙 새 경매방 만들기 (진행자)</button>
+        <p class="hint">방을 만든 이 브라우저가 <b>진행자(심판)</b>가 됩니다. 진행 중에는 이 브라우저를 계속 켜 두세요.</p>
+        <hr />
+        <label class="lbl" for="joinInput">받은 링크로 참가</label>
+        <div class="row">
+          <input id="joinInput" placeholder="팀장/관전자 링크를 붙여넣기" />
+          <button class="btn" id="btnJoin">이동</button>
+        </div>
+        <div id="myRooms"></div>
+      </div>
+    </section>
+  </template>
+
+  <!-- 경매방 화면 -->
+  <template id="tpl-room">
+    <div class="banner warn hidden" id="hostOfflineBanner">⚠️ 진행자 연결이 끊겼습니다. 진행자가 다시 접속하면 일시정지 상태로 이어서 진행됩니다.</div>
+    <div class="layout">
+      <aside class="brand-rail" aria-label="롤체병동">
+        <div class="br-inner">
+          <div class="br-emblem">⚔️</div>
+          <div class="br-title">롤체병동</div>
+          <div class="br-line"></div>
+          <div class="br-sub">20인 내전 · 팀장 경매</div>
+        </div>
+      </aside>
+      <div class="col-main">
+        <section class="card stage" id="stage">
+          <div class="stage-top">
+            <span class="pill" id="stPhase">-</span>
+            <span class="muted" id="stProgress"></span>
+          </div>
+          <div class="stage-body">
+            <div class="stage-player">
+              <div class="st-label">현재 매물</div>
+              <div class="st-name" id="stName">—</div>
+              <div class="st-memo" id="stMemo"></div>
+            </div>
+            <div class="stage-right">
+              <div class="stage-bid" id="stBid"></div>
+              <div class="timer" id="timer">
+                <div class="timer-num" id="tmNum">--</div>
+                <div class="timer-bar"><i id="tmBar"></i></div>
+              </div>
+            </div>
+          </div>
+          <div class="paused-badge hidden" id="stPaused">⏸ 일시정지</div>
+        </section>
+        <div id="roleSlot"></div>
+        <section class="teams" id="teams"></section>
+        <div id="roleSlotBottom"></div>
+      </div>
+      <div class="col-side">
+        <section class="card">
+          <div class="card-head"><h2>셔플 순서</h2><div class="tabs" id="orderTabs"></div></div>
+          <ol class="order" id="orderList"></ol>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>경매 로그</h2></div>
+          <ul class="log" id="logList"></ul>
+        </section>
+        <section class="card" id="verify"></section>
+      </div>
+    </div>
+  </template>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

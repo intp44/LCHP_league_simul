@@ -1,0 +1,281 @@
+// 모든 역할이 공통으로 보는 화면: 현재 매물 / 타이머 / 팀 카드 / 셔플 순서 / 로그 / 접속 상태 / 효과
+import {
+  TEAM_COUNT,
+  TEAM_COLORS,
+  MEMBERS_PER_TEAM,
+  FIRST_MS,
+  esc,
+  membersOf,
+  slotsLeft,
+  teamName,
+  playerName,
+  playerMemo,
+  currentHigh,
+} from './model.js';
+import { serverNow } from './firebase.js';
+
+const $ = (id) => document.getElementById(id);
+
+export function phaseLabel(S) {
+  const r = S.round;
+  switch (S.phase) {
+    case 'setup': return '명단 입력 중';
+    case 'ready': return `${r}라운드 대기`;
+    case 'bidding': return S.paused ? `${r}라운드 · 일시정지` : `${r}라운드 진행 중`;
+    case 'roundEnd': return `${r}라운드 종료`;
+    case 'assignReady': return '랜덤 배분 대기';
+    case 'done': return '경매 종료';
+    default: return S.phase;
+  }
+}
+
+/** 남은 시간(ms). 진행 중인 매물이 없으면 null */
+export function remainingMs(S) {
+  const c = S?.current;
+  if (!c || S.phase !== 'bidding') return null;
+  if (S.paused || !c.deadline) return c.remainingMs ?? FIRST_MS;
+  return Math.max(0, c.deadline - serverNow());
+}
+
+export function createView(ctx) {
+  let viewRound = null; // 사용자가 직접 고른 셔플 탭 (null = 자동)
+  let lastEventId; // 첫 로드 시 효과를 재생하지 않기 위함
+  let lastHighKey = '';
+
+  // ---------- 무대 ----------
+  function renderStage(S) {
+    $('stPhase').textContent = phaseLabel(S);
+    $('stPhase').dataset.phase = S.phase;
+    const order = S.orders['r' + S.round] || [];
+    $('stProgress').textContent =
+      S.phase === 'bidding' && S.cursor >= 0 ? `${Math.min(S.cursor + 1, order.length)} / ${order.length}` : '';
+    $('stPaused').classList.toggle('hidden', !(S.phase === 'bidding' && S.paused));
+
+    const c = S.current;
+    if (c && S.phase === 'bidding') {
+      $('stName').textContent = `${c.idx + 1}. ${playerName(S, c.pid)}`;
+      $('stMemo').textContent = playerMemo(S, c.pid);
+      if (c.high) {
+        const t = c.high.team;
+        $('stBid').innerHTML = `<div class="st-label">최고 입찰</div>
+          <div class="bid-line"><span class="team-chip" style="--tc:${TEAM_COLORS[t]}">${esc(teamName(S, t))}</span>
+          <span class="amt">${c.high.amount}</span><span class="unit">골드</span></div>`;
+      } else {
+        $('stBid').innerHTML = `<div class="st-label">최고 입찰</div><div class="bid-line none">아직 입찰 없음</div>`;
+      }
+      const key = c.pid + ':' + currentHigh(S);
+      if (lastHighKey && key !== lastHighKey && c.high) {
+        $('stBid').classList.remove('bump');
+        void $('stBid').offsetWidth;
+        $('stBid').classList.add('bump');
+      }
+      lastHighKey = key;
+    } else {
+      lastHighKey = '';
+      const msg = {
+        setup: '진행자가 명단을 입력하고 있습니다',
+        ready: `${S.round}라운드 시작을 기다리는 중`,
+        bidding: '다음 매물 준비 중…',
+        roundEnd: `${S.round}라운드가 끝났습니다`,
+        assignReady: '유찰자 랜덤 배분을 기다리는 중',
+        done: '경매 종료! 아래 검증 패널에서 셔플을 확인할 수 있어요',
+      }[S.phase];
+      $('stName').textContent = S.phase === 'done' ? '🏆 경매 종료' : '—';
+      $('stMemo').textContent = msg || '';
+      $('stBid').innerHTML = '';
+    }
+  }
+
+  // ---------- 타이머 (100ms마다) ----------
+  function tick() {
+    const S = ctx.state;
+    if (!S) return;
+    const rem = remainingMs(S);
+    const num = $('tmNum');
+    const bar = $('tmBar');
+    if (!num) return;
+    if (rem == null || !S.current) {
+      num.textContent = '--';
+      bar.style.width = '0%';
+      num.className = 'timer-num';
+    } else {
+      const dur = S.current.duration || FIRST_MS;
+      num.textContent = rem <= 0 ? '판정 중' : (rem / 1000).toFixed(1);
+      bar.style.width = Math.max(0, Math.min(100, (rem / dur) * 100)) + '%';
+      num.className = 'timer-num' + (rem <= 3000 ? ' danger' : '') + (S.paused ? ' paused' : '');
+      bar.className = rem <= 3000 ? 'danger' : '';
+    }
+    ctx.emit('tick');
+  }
+
+  // ---------- 팀 카드 ----------
+  function renderTeams(S) {
+    const highTeam = S.phase === 'bidding' ? S.current?.high?.team : undefined;
+    $('teams').innerHTML = S.teams
+      .map((t, i) => {
+        const members = membersOf(t);
+        const left = slotsLeft(t);
+        const online = !!ctx.presence?.[i];
+        const rows = members
+          .map(
+            (m) => `<li><span class="m-name">${esc(playerName(S, m.pid))}</span>
+              <span class="m-memo">${esc(playerMemo(S, m.pid))}</span>
+              <span class="m-price">${m.random ? '랜덤 0' : m.price}</span></li>`
+          )
+          .join('');
+        const empties = Array.from({ length: Math.max(0, left) }, () => `<li class="empty">빈 자리</li>`).join('');
+        return `<div class="team-card ${highTeam === i ? 'leading' : ''} ${left <= 0 ? 'full' : ''} ${
+          ctx.role === 'captain' && ctx.team === i ? 'mine' : ''
+        }" style="--tc:${TEAM_COLORS[i]}">
+          <div class="tc-head">
+            <span class="tc-name">${esc(t.name)}</span>
+            <span class="dot ${online ? 'on' : ''}" title="${online ? '팀장 온라인' : '팀장 오프라인'}"></span>
+          </div>
+          <div class="tc-cap">👑 ${esc(t.captain || '팀장')}</div>
+          <div class="tc-gold"><b>${t.gold}</b> 골드</div>
+          <ul class="tc-members">${rows}${empties}</ul>
+          <div class="tc-foot">${left <= 0 ? '정원 완료' : `남은 자리 ${left} / ${MEMBERS_PER_TEAM}`}</div>
+        </div>`;
+      })
+      .join('');
+  }
+
+  // ---------- 셔플 순서 ----------
+  function availableRounds(S) {
+    const rs = [];
+    if (S.orders.r1.length) rs.push(1);
+    if (S.orders.r2.length) rs.push(2);
+    if (S.shuffle.r3) rs.push(3);
+    return rs;
+  }
+  function autoRound(S) {
+    if (S.shuffle.r3) return 3;
+    return S.round;
+  }
+  function renderOrder(S) {
+    const rounds = availableRounds(S);
+    let r = viewRound && rounds.includes(viewRound) ? viewRound : autoRound(S);
+    $('orderTabs').innerHTML = rounds
+      .map((x) => `<button class="tab ${x === r ? 'on' : ''}" data-r="${x}">${x === 3 ? '랜덤배분' : x + 'R'}</button>`)
+      .join('');
+    $('orderTabs').querySelectorAll('button').forEach((b) =>
+      b.addEventListener('click', () => {
+        viewRound = Number(b.dataset.r);
+        renderOrder(ctx.state);
+      })
+    );
+    const list = $('orderList');
+    if (!rounds.length) {
+      list.innerHTML = `<li class="muted empty-li">명단이 확정되면 셔플 순서가 공개됩니다</li>`;
+      return;
+    }
+    if (r === 3) {
+      const inp = S.shuffle.r3.input;
+      list.innerHTML = inp.players
+        .map((pid) => {
+          const res = S.results.r3[pid];
+          const right = res
+            ? `<span class="team-chip sm" style="--tc:${TEAM_COLORS[res.team]}">${esc(teamName(S, res.team))}</span> 0골드`
+            : '<span class="muted">배분 대기</span>';
+          return `<li class="${res ? 'done' : ''}"><span class="o-name">${esc(playerName(S, pid))}</span><span class="o-res">${right}</span></li>`;
+        })
+        .join('');
+      return;
+    }
+    const key = 'r' + r;
+    let curEl = null;
+    list.innerHTML = S.orders[key]
+      .map((pid, idx) => {
+        const res = S.results[key][pid];
+        const isCur = S.phase === 'bidding' && S.round === r && S.current?.pid === pid;
+        let right;
+        if (isCur) right = '<span class="live">● 진행 중</span>';
+        else if (res?.status === 'sold')
+          right = `<span class="team-chip sm" style="--tc:${TEAM_COLORS[res.team]}">${esc(teamName(S, res.team))}</span> ${res.price}골드`;
+        else if (res?.status === 'unsold') right = '<span class="unsold">유찰</span>';
+        else right = '<span class="muted">대기</span>';
+        return `<li class="${isCur ? 'cur' : ''} ${res ? 'done' : ''}" ${isCur ? 'data-cur="1"' : ''}>
+          <span class="o-no">${idx + 1}</span>
+          <span class="o-name">${esc(playerName(S, pid))}<small>${esc(playerMemo(S, pid))}</small></span>
+          <span class="o-res">${right}</span></li>`;
+      })
+      .join('');
+    curEl = list.querySelector('[data-cur]');
+    if (curEl) list.scrollTop = curEl.offsetTop - list.clientHeight / 2 + curEl.clientHeight / 2;
+  }
+
+  // ---------- 로그 ----------
+  function renderLog(entries) {
+    const ul = $('logList');
+    if (!ul) return;
+    const nearBottom = ul.scrollHeight - ul.scrollTop - ul.clientHeight < 60;
+    ul.innerHTML =
+      entries
+        .map((e) => {
+          const d = e.t ? new Date(e.t) : null;
+          const time = d ? d.toTimeString().slice(0, 8) : '';
+          return `<li class="lg-${esc(e.type || 'info')}"><time>${time}</time><span>${esc(e.text)}</span></li>`;
+        })
+        .join('') || '<li class="muted">아직 기록이 없습니다</li>';
+    if (nearBottom) ul.scrollTop = ul.scrollHeight;
+  }
+
+  // ---------- 접속 상태 ----------
+  function renderPresence() {
+    const S = ctx.state;
+    const p = ctx.presence || {};
+    const box = $('presence');
+    const chips = [`<span class="pchip ${p.host ? 'on' : ''}"><i></i>진행자</span>`];
+    for (let i = 0; i < TEAM_COUNT; i++) {
+      const name = S ? teamName(S, i) : `${i + 1}팀`;
+      chips.push(`<span class="pchip ${p[i] ? 'on' : ''}" style="--tc:${TEAM_COLORS[i]}"><i></i>${esc(name)}</span>`);
+    }
+    box.innerHTML = chips.join('');
+    const banner = $('hostOfflineBanner');
+    if (banner) banner.classList.toggle('hidden', !!p.host || !S || S.phase === 'done' || ctx.role === 'host');
+  }
+
+  // ---------- 효과 ----------
+  function playFx(S) {
+    const ev = S.lastEvent;
+    if (lastEventId === undefined) {
+      lastEventId = ev?.id || null;
+      return;
+    }
+    if (!ev || ev.id === lastEventId) return;
+    lastEventId = ev.id;
+    const fx = $('fx');
+    let html = '';
+    let color = '#888';
+    if (ev.type === 'sold') {
+      color = TEAM_COLORS[ev.team];
+      html = `<div class="fx-title">낙찰!</div><div class="fx-name">${esc(playerName(S, ev.pid))}</div>
+        <div class="fx-sub">${esc(teamName(S, ev.team))} · ${ev.amount}골드</div>`;
+    } else if (ev.type === 'unsold') {
+      html = `<div class="fx-title">유찰</div><div class="fx-name">${esc(playerName(S, ev.pid))}</div>
+        <div class="fx-sub">입찰이 없었습니다</div>`;
+    } else if (ev.type === 'random') {
+      color = '#a78bfa';
+      html = `<div class="fx-title">랜덤 배분 완료</div><div class="fx-sub">시드가 공개되었습니다</div>`;
+    } else if (ev.type === 'undo') {
+      color = '#f97316';
+      html = `<div class="fx-title">되돌리기</div><div class="fx-sub">${esc(ev.text || '')}</div>`;
+    } else return;
+    fx.innerHTML = `<div class="fx-box ${ev.type}" style="--tc:${color}">${html}</div>`;
+    fx.classList.remove('show');
+    void fx.offsetWidth;
+    fx.classList.add('show');
+    if (ev.type === 'sold' && ctx.role === 'captain' && ev.team === ctx.team) navigator.vibrate?.(200);
+  }
+
+  function render(S) {
+    renderStage(S);
+    renderTeams(S);
+    renderOrder(S);
+    renderPresence();
+    playFx(S);
+  }
+
+  setInterval(tick, 100);
+  return { render, renderLog, renderPresence, renderTeams: () => ctx.state && renderTeams(ctx.state) };
+}

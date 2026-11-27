@@ -1,0 +1,47 @@
+# GitHub Pages 배포: 저장소 Secret 의 FIREBASE_CONFIG(JSON)로 firebase-config.js 를 만들어서 함께 배포한다.
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Write firebase-config.js
+        env:
+          FIREBASE_CONFIG: ${{ secrets.FIREBASE_CONFIG }}
+        run: |
+          if [ -z "$FIREBASE_CONFIG" ]; then
+            echo "::error::저장소 Secret FIREBASE_CONFIG 가 비어 있습니다. README 의 배포 단계를 확인하세요."
+            exit 1
+          fi
+          printf 'export const firebaseConfig = %s;\n' "$FIREBASE_CONFIG" > firebase-config.js
+
+      - name: Prepare site
+        run: |
+          mkdir _site
+          cp -r index.html css js firebase-config.js _site/
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
