@@ -324,7 +324,7 @@ export async function initHost(ctx, slot) {
         phase: 'ready',
         round: 1,
         paused: false,
-        teams: teams.map((t) => ({ name: t.name, captain: t.captain, gold: START_GOLD, members: {} })),
+        teams: teams.map((t) => ({ name: t.name, captain: t.captain, gold: t.gold ?? START_GOLD, members: {} })),
         players,
         orders: { r1: order },
         results: {},
@@ -333,7 +333,11 @@ export async function initHost(ctx, slot) {
         current: null,
         seq: 0,
       });
-      await commit([[`명단 확정 · 1라운드 셔플 시드 해시 공개: ${hash.slice(0, 16)}…`, 'admin']], {
+      const goldLine = teams.map((t) => `${t.name} ${t.gold ?? START_GOLD}`).join(' · ');
+      await commit([
+        [`시작 골드: ${goldLine}`, 'admin'],
+        [`명단 확정 · 1라운드 셔플 시드 해시 공개: ${hash.slice(0, 16)}…`, 'admin'],
+      ], {
         'secrets/seeds': { r1: seed },
         history: null,
       });
@@ -579,6 +583,21 @@ export async function initHost(ctx, slot) {
     })[act]?.();
   });
 
+  // 붙여넣기 한 줄 해석: "1.닉네임(희망 라인)-하고싶은말" → { name, memo: "희망 라인 - 하고싶은말" }
+  function parsePasteLine(raw) {
+    let line = String(raw).trim().replace(/^\d+\s*[.)\]:．]\s*/, '').trim(); // 앞 번호 제거
+    if (!line) return null;
+    let name, lane = '', msg = '';
+    const m = line.match(/^(.+?)\s*[(（]([^)）]*)[)）]\s*(?:[-–—~:]\s*(.*))?$/);
+    if (m) [, name, lane, msg = ''] = m;
+    else if (/\s*[-–—]\s*/.test(line)) [name, msg] = line.split(/\s*[-–—]\s*(.*)/s);
+    else [name, ...msg] = line.split(/\s*[\/\t,|]\s*/), (msg = msg.join(' / '));
+    name = (name || '').trim().slice(0, 20);
+    if (!name) return null;
+    const memo = [lane.trim(), (msg || '').trim()].filter(Boolean).join(' - ').slice(0, 60);
+    return { name, memo };
+  }
+
   // 명단 입력 폼
   const DRAFT_KEY = 'auction-roster-' + roomId;
   let setupShown = false;
@@ -587,6 +606,10 @@ export async function initHost(ctx, slot) {
     if (S.phase !== 'setup') {
       box.innerHTML = '';
       setupShown = false;
+      if (ctx.setupPreview) {
+        ctx.setupPreview = null;
+        ctx.emit('setupPreview');
+      }
       return;
     }
     if (setupShown) return;
@@ -596,19 +619,24 @@ export async function initHost(ctx, slot) {
       draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
     } catch {}
     const pids = Object.keys(S.players).sort();
-    const tv = (i, f) => draft?.teams?.[i]?.[f] ?? (f === 'name' ? (S.teams[i].name !== DEFAULT_TEAM_NAMES[i] ? S.teams[i].name : '') : S.teams[i].captain) ?? '';
+    const tv = (i, f) =>
+      draft?.teams?.[i]?.[f] ??
+      (f === 'name' ? (S.teams[i].name !== DEFAULT_TEAM_NAMES[i] ? S.teams[i].name : '') : f === 'gold' ? S.teams[i].gold ?? START_GOLD : S.teams[i].captain) ??
+      '';
     const pv = (j, f) => draft?.players?.[j]?.[f] ?? S.players[pids[j]]?.[f] ?? '';
     box.innerHTML = `
       <form id="rosterForm" class="roster">
         <h3>팀장 4명</h3>
         <div class="roster-grid">
           ${Array.from({ length: TEAM_COUNT }, (_, i) => `
-            <div class="rrow" style="--tc:${TEAM_COLORS[i]}">
+            <div class="rrow team-row" style="--tc:${TEAM_COLORS[i]}">
               <span class="idx team">${i + 1}</span>
-              <input name="tname${i}" placeholder="팀 이름 (기본 ${DEFAULT_TEAM_NAMES[i]})" value="${esc(tv(i, 'name'))}" maxlength="12" />
+              <input name="tname${i}" placeholder="팀 이름 (${DEFAULT_TEAM_NAMES[i]})" value="${esc(tv(i, 'name'))}" maxlength="12" />
               <input name="tcap${i}" placeholder="팀장 이름" value="${esc(tv(i, 'captain'))}" required maxlength="20" />
+              <label class="gold-in" title="시작 골드 (${BID_STEP} 단위)"><input name="tgold${i}" type="number" inputmode="numeric" min="0" max="99990" step="${BID_STEP}" value="${esc(tv(i, 'gold'))}" required /><span>G</span></label>
             </div>`).join('')}
         </div>
+        <p class="muted small roster-note">팀마다 시작 골드를 다르게 정할 수 있습니다 (기본 ${START_GOLD}, ${BID_STEP} 단위). 확정하면 로그에 기록됩니다.</p>
         <h3>팀원 16명
           <span class="h3-actions">
             <button type="button" class="btn sm ghost" id="btnPaste">한 번에 붙여넣기</button>
@@ -616,7 +644,7 @@ export async function initHost(ctx, slot) {
           </span>
         </h3>
         <div id="pasteBox" class="hidden">
-          <textarea id="pasteArea" rows="6" placeholder="한 줄에 한 명씩: 이름 / 메모\n예) 홍길동 / 미드 다이아"></textarea>
+          <textarea id="pasteArea" rows="8" placeholder="한 줄에 한 명씩: 닉네임(희망 라인)-하고싶은말\n예)\n1.외도(전라인)\n2.빡꾸(서폿)-서폿 장인입니다\n앞 번호, 하고싶은말, 빈 줄은 있어도 되고 없어도 됩니다"></textarea>
           <button type="button" class="btn sm" id="btnPasteApply">적용</button>
         </div>
         <div class="roster-grid">
@@ -624,7 +652,7 @@ export async function initHost(ctx, slot) {
             <div class="rrow">
               <span class="idx">${j + 1}</span>
               <input name="pname${j}" placeholder="이름" value="${esc(pv(j, 'name'))}" required maxlength="20" />
-              <input name="pmemo${j}" placeholder="주 포지션 / 티어 (선택)" value="${esc(pv(j, 'memo'))}" maxlength="30" />
+              <input name="pmemo${j}" placeholder="희망 라인 - 하고싶은말 (선택)" value="${esc(pv(j, 'memo'))}" maxlength="60" />
             </div>`).join('')}
         </div>
         <button type="submit" class="btn primary big">✅ 명단 확정 &amp; 1라운드 셔플</button>
@@ -636,6 +664,7 @@ export async function initHost(ctx, slot) {
         teams: Array.from({ length: TEAM_COUNT }, (_, i) => ({
           name: String(f.get('tname' + i) || '').trim(),
           captain: String(f.get('tcap' + i) || '').trim(),
+          gold: String(f.get('tgold' + i) ?? '').trim(),
         })),
         players: Array.from({ length: PLAYER_COUNT }, (_, j) => ({
           name: String(f.get('pname' + j) || '').trim(),
@@ -643,21 +672,34 @@ export async function initHost(ctx, slot) {
         })),
       };
     };
+    const syncPreview = () => {
+      const d = readForm();
+      ctx.setupPreview = d.teams.map((t, i) => ({ name: t.name || DEFAULT_TEAM_NAMES[i], captain: t.captain, gold: t.gold }));
+      ctx.emit('setupPreview');
+      return d;
+    };
     form.addEventListener('input', () => {
+      const d = syncPreview();
       try {
-        localStorage.setItem(DRAFT_KEY, JSON.stringify(readForm()));
+        localStorage.setItem(DRAFT_KEY, JSON.stringify(d));
       } catch {}
     });
+    syncPreview();
     $('#btnPaste').addEventListener('click', () => $('#pasteBox').classList.toggle('hidden'));
     $('#btnPasteApply').addEventListener('click', () => {
-      const lines = $('#pasteArea').value.split('\n').map((l) => l.trim()).filter(Boolean);
-      lines.slice(0, PLAYER_COUNT).forEach((line, j) => {
-        const [name, ...rest] = line.split(/\s*[\/\t,|]\s*/);
-        form.elements['pname' + j].value = name || '';
-        form.elements['pmemo' + j].value = rest.join(' / ');
-      });
+      const people = $('#pasteArea').value.split('\n').map(parsePasteLine).filter(Boolean);
+      if (!people.length) return toast('인식된 이름이 없습니다', 'error');
+      for (let j = 0; j < PLAYER_COUNT; j++) {
+        form.elements['pname' + j].value = people[j]?.name || '';
+        form.elements['pmemo' + j].value = people[j]?.memo || '';
+      }
       form.dispatchEvent(new Event('input'));
       $('#pasteBox').classList.add('hidden');
+      if (people.length > PLAYER_COUNT) {
+        const extra = people.slice(PLAYER_COUNT).map((p) => p.name).join(', ');
+        toast(`${people.length}명 중 앞 ${PLAYER_COUNT}명만 넣었습니다. 빠진 사람: ${extra}`, 'error');
+      } else if (people.length < PLAYER_COUNT) toast(`${people.length}명 입력됨 · ${PLAYER_COUNT - people.length}자리 비어 있음`);
+      else toast(`${PLAYER_COUNT}명 입력 완료`);
     });
     $('#btnSample').addEventListener('click', () => {
       const pos = ['탑', '정글', '미드', '원딜', '서폿'];
@@ -666,6 +708,7 @@ export async function initHost(ctx, slot) {
       for (let i = 0; i < TEAM_COUNT; i++) {
         form.elements['tname' + i].value = DEFAULT_TEAM_NAMES[i];
         form.elements['tcap' + i].value = caps[i];
+        form.elements['tgold' + i].value = START_GOLD;
       }
       for (let j = 0; j < PLAYER_COUNT; j++) {
         form.elements['pname' + j].value = `선수${String(j + 1).padStart(2, '0')}`;
@@ -681,7 +724,10 @@ export async function initHost(ctx, slot) {
       const all = [...names, ...d.teams.map((t) => t.captain)];
       if (new Set(all).size !== all.length && !confirm('중복된 이름이 있습니다. 그래도 진행할까요?')) return;
       if (!confirm('명단을 확정하고 1라운드 셔플 순서를 공개할까요?')) return;
-      const teams = d.teams.map((t, i) => ({ name: t.name || DEFAULT_TEAM_NAMES[i], captain: t.captain }));
+      const golds = d.teams.map((t) => (t.gold === '' ? START_GOLD : Number(t.gold)));
+      const badGold = golds.findIndex((g) => !Number.isInteger(g) || g < 0 || g > 99990 || g % BID_STEP !== 0);
+      if (badGold >= 0) return toast(`${badGold + 1}번 팀 시작 골드는 0~99990 사이 ${BID_STEP} 단위로 입력하세요`, 'error');
+      const teams = d.teams.map((t, i) => ({ name: t.name || DEFAULT_TEAM_NAMES[i], captain: t.captain, gold: golds[i] }));
       const players = {};
       d.players.forEach((p, j) => (players['p' + String(j).padStart(2, '0')] = { name: p.name, memo: p.memo }));
       confirmRoster(teams, players);

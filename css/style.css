@@ -243,6 +243,11 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .rrow { display: grid; grid-template-columns: 26px 1fr 1.3fr; gap: 6px; align-items: center; }
 .rrow .idx { color: var(--muted); text-align: right; font-size: 0.85rem; }
 .rrow .idx.team { color: var(--tc); font-weight: 800; }
+.rrow.team-row { grid-template-columns: 26px 1fr 1fr 96px; }
+.gold-in { position: relative; display: block; }
+.gold-in input { width: 100%; padding-right: 26px; text-align: right; font-weight: 700; color: var(--accent2); font-variant-numeric: tabular-nums; }
+.gold-in span { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--accent); font-size: 0.8rem; font-weight: 800; pointer-events: none; }
+.roster-note { margin: 6px 0 0; }
 .roster .btn.big { width: 100%; margin-top: 16px; }
 .h3-actions { display: flex; gap: 6px; margin-left: auto; }
 #pasteBox { display: grid; gap: 6px; margin-bottom: 10px; }
@@ -334,3 +339,4 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
   .team-card { padding: 10px; }
   .tc-members li { font-size: 0.8rem; padding: 4px 6px; }
 }
+.tc-pre { font-size: 0.72rem; color: var(--muted); font-weight: 600; margin-left: 4px; }

@@ -109,10 +109,21 @@ export function createView(ctx) {
   }
 
   // ---------- 팀 카드 ----------
+  // 명단 입력 단계: 진행자는 입력 중인 값(ctx.setupPreview)을 미리보기, 나머지는 '확정 전'
+  ctx.on('setupPreview', () => ctx.state && renderTeams(ctx.state));
+
   function renderTeams(S) {
+    const setup = S.phase === 'setup';
     const highTeam = S.phase === 'bidding' ? S.current?.high?.team : undefined;
     $('teams').innerHTML = S.teams
-      .map((t, i) => {
+      .map((t0, i) => {
+        const pv = setup ? ctx.setupPreview?.[i] : null;
+        const t = pv ? { ...t0, name: pv.name || t0.name, captain: pv.captain || t0.captain } : t0;
+        const goldHtml = !setup
+          ? `<b>${t.gold}</b> 골드`
+          : pv && pv.gold !== ''
+            ? `<b>${esc(pv.gold)}</b> 골드 <span class="tc-pre">시작 예정</span>`
+            : `<b>—</b> 골드 <span class="tc-pre">명단 확정 전</span>`;
         const members = membersOf(t);
         const left = slotsLeft(t);
         const online = !!ctx.presence?.[i];
@@ -132,7 +143,7 @@ export function createView(ctx) {
             <span class="dot ${online ? 'on' : ''}" title="${online ? '팀장 온라인' : '팀장 오프라인'}"></span>
           </div>
           <div class="tc-cap">👑 ${esc(t.captain || '팀장')}</div>
-          <div class="tc-gold"><b>${t.gold}</b> 골드</div>
+          <div class="tc-gold">${goldHtml}</div>
           <ul class="tc-members">${rows}${empties}</ul>
           <div class="tc-foot">${left <= 0 ? '정원 완료' : `남은 자리 ${left} / ${MEMBERS_PER_TEAM}`}</div>
         </div>`;
