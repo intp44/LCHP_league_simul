@@ -39,6 +39,7 @@ export function normalizeState(raw) {
       members: t.members || {},
       active: t.active !== false, // 팀장을 비워 둔 팀은 false (경매에서 빠짐)
       cap: typeof t.cap === 'number' ? t.cap : MEMBERS_PER_TEAM, // 이 팀의 팀원 정원
+      ...(typeof t.startGold === 'number' ? { startGold: t.startGold } : {}), // 명단 확정 때의 시작 골드 (다시 경매용)
     };
   });
   s.players = s.players || {};

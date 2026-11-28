@@ -389,3 +389,5 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 }
 .create-pw { display: grid; gap: 6px; margin-top: 20px; text-align: left; }
 .landing-card .create-pw + .btn.big { margin-top: 10px; }
+.btn.restart { border-color: #7c3aed; color: #c4b5fd; }
+.btn.restart:hover { background: rgba(124, 58, 237, 0.15); }

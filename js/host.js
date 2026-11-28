@@ -337,7 +337,7 @@ export async function initHost(ctx, slot) {
         phase: 'ready',
         round: 1,
         paused: false,
-        teams: teams.map((t) => ({ name: t.name, captain: t.captain, gold: t.gold ?? START_GOLD, members: {}, active: t.active, cap: t.cap })),
+        teams: teams.map((t) => ({ name: t.name, captain: t.captain, gold: t.gold ?? START_GOLD, startGold: t.gold ?? START_GOLD, members: {}, active: t.active, cap: t.cap })),
         players,
         orders: { r1: order },
         results: {},
@@ -356,6 +356,67 @@ export async function initHost(ctx, slot) {
         'secrets/seeds': { r1: seed },
         history: null,
       });
+    });
+  }
+
+  /**
+   * 같은 명단으로 다시 경매: 팀장·팀 이름·시작 골드·정원·팀원 명단은 그대로 두고
+   * 낙찰/유찰 결과를 모두 지운 뒤 새 시드로 1라운드 셔플을 다시 한다.
+   * 이전 판 시드는 로그에 공개해서 조작이 없었음을 확인할 수 있게 한다.
+   */
+  async function restartAuction() {
+    const msg =
+      '같은 명단으로 경매를 처음부터 다시 할까요?\n\n' +
+      '· 유지: 팀장, 팀 이름, 시작 골드, 팀원 명단\n' +
+      '· 초기화: 낙찰·유찰 결과, 남은 골드, 2라운드/랜덤 배분\n' +
+      '· 1라운드 순서는 새 시드로 다시 셔플됩니다\n\n' +
+      '되돌리기 기록도 지워져서 이 작업은 취소할 수 없습니다.';
+    if (!confirm(msg)) return;
+    await withBusy(async () => {
+      const oldSeeds = (await fb.get(R('secrets/seeds'))).val() || {};
+      const seedLine = ['r1', 'r2', 'r3']
+        .filter((k) => oldSeeds[k])
+        .map((k) => `${k === 'r3' ? '랜덤배분' : k.slice(1) + 'R'} ${oldSeeds[k]}`)
+        .join(' · ');
+      const players = {};
+      for (const [pid, p] of Object.entries(S.players || {})) players[pid] = { name: p.name, memo: p.memo || '' };
+      const pids = Object.keys(players).sort();
+      if (!pids.length) throw new Error('팀원 명단이 비어 있습니다');
+      const teams = S.teams.map((t) => {
+        // 예전 방(시작 골드 기록 없음)은 남은 골드 + 낙찰가 합계로 복원
+        const spent = Object.values(t.members || {}).reduce((a, m) => a + (m.price || 0), 0);
+        const start = typeof t.startGold === 'number' ? t.startGold : t.gold + spent;
+        return { name: t.name, captain: t.captain, gold: start, startGold: start, members: {}, active: t.active !== false, cap: t.cap };
+      });
+      const seed = generateSeed();
+      const hash = await sha256Hex(seed);
+      const prevRound = S.round;
+      S = normalizeState({
+        phase: 'ready',
+        round: 1,
+        paused: false,
+        teams,
+        players,
+        orders: { r1: shuffleWithSeed(pids, seed) },
+        results: {},
+        shuffle: { r1: { hash, input: pids } },
+        cursor: -1,
+        current: null,
+        seq: 0,
+        lastEvent: { id: eventId(), type: 'restart' },
+      });
+      const act = teams.filter((t) => t.active);
+      await commit(
+        [
+          [`━━ 같은 명단으로 다시 경매 (이전 판 ${prevRound}라운드에서 중단) ━━`, 'admin'],
+          ...(seedLine ? [[`이전 판 시드 공개: ${seedLine}`, 'admin']] : []),
+          [`시작 골드: ${act.map((t) => `${t.name} ${t.gold}`).join(' · ')}`, 'admin'],
+          [`새 1라운드 셔플 시드 해시 공개: ${hash.slice(0, 16)}…`, 'admin'],
+        ],
+        { 'secrets/seeds': { r1: seed }, history: null, bidRequests: null }
+      );
+      lastHistory = null;
+      toast('같은 명단으로 새 셔플을 만들었습니다');
     });
   }
 
@@ -573,6 +634,9 @@ export async function initHost(ctx, slot) {
         b.push(`<p class="good">경매가 종료되었습니다. 모든 시드가 공개되었습니다.</p>`);
         break;
     }
+    if (S.phase !== 'setup' && !(S.phase === 'ready' && S.round === 1 && !S.seq) && !(S.phase === 'bidding' && !S.paused)) {
+      b.push(`<button class="btn ghost restart" data-act="restart" ${dis} title="팀장·골드·명단은 그대로, 셔플만 새로">🔁 같은 명단으로 다시 경매</button>`);
+    }
     if (lastHistory) {
       b.push(`<button class="btn ghost" data-act="undo" ${dis} title="${esc(lastHistory.label)}">↶ 되돌리기: ${esc(
         lastHistory.label.length > 28 ? lastHistory.label.slice(0, 28) + '…' : lastHistory.label
@@ -595,6 +659,7 @@ export async function initHost(ctx, slot) {
       assign: () => confirm('랜덤 배분을 실행할까요?') && runAssign(),
       finish: () => confirm('경매를 종료하고 시드를 공개할까요?') && finishAuction(),
       undo,
+      restart: restartAuction,
     })[act]?.();
   });
 

@@ -280,6 +280,9 @@ export function createView(ctx) {
     } else if (ev.type === 'random') {
       color = '#a78bfa';
       html = `<div class="fx-title">랜덤 배분 완료</div><div class="fx-sub">시드가 공개되었습니다</div>`;
+    } else if (ev.type === 'restart') {
+      color = '#7c3aed';
+      html = `<div class="fx-title">다시 경매</div><div class="fx-sub">같은 명단 · 새 셔플 순서</div>`;
     } else if (ev.type === 'undo') {
       color = '#f97316';
       html = `<div class="fx-title">되돌리기</div><div class="fx-sub">${esc(ev.text || '')}</div>`;
