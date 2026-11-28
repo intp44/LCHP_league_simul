@@ -7,7 +7,7 @@ export const START_GOLD = 1000;
 export const BID_STEP = 10;
 
 export const FIRST_MS = 15000;     // 매물 시작 타이머
-export const BID_MS = 5000;        // 입찰 후 리셋 타이머
+export const BID_MS = 7000;        // 입찰 후 리셋 타이머
 export const GRACE_MS = 400;       // 마감 직전 입찰이 네트워크로 늦게 도착하는 것을 기다리는 여유
 export const INTERLUDE_MS = 3000;  // 낙찰/유찰 후 다음 매물까지 간격
 export const MIN_RESUME_MS = 3000; // 재개 시 최소 남은 시간

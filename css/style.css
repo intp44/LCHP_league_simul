@@ -58,7 +58,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 20px 0; }
 .pchip.on { color: var(--text); border-color: var(--tc, var(--good)); }
 .pchip.on i { background: var(--good); box-shadow: 0 0 6px var(--good); }
 
-main { padding: 16px; max-width: 1640px; margin: 0 auto; }
+main { padding: 16px; max-width: 1960px; margin: 0 auto; }
 .center-msg { text-align: center; padding: 80px 0; color: var(--muted); }
 
 /* ---------- 공통 컴포넌트 ---------- */
@@ -111,7 +111,12 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .error-card h2 { margin-bottom: 10px; }
 
 /* ---------- 레이아웃 ---------- */
-.layout { display: grid; grid-template-columns: 200px minmax(0, 1fr) 380px; gap: 16px; align-items: start; }
+.layout { display: grid; grid-template-columns: 200px minmax(0, 1fr) 360px 340px; gap: 16px; align-items: start; }
+
+/* ---------- 채팅 열 (맨 오른쪽, 화면 높이에 맞춰 고정) ---------- */
+.col-chat { position: sticky; top: 64px; }
+.col-chat .chat-card { height: calc(100vh - 96px); min-height: 420px; display: flex; flex-direction: column; margin-bottom: 0; }
+.col-chat .chat-list { flex: 1; height: auto; min-height: 0; }
 
 /* ---------- 롤체병동 브랜드 레일 ---------- */
 .brand-rail {
@@ -200,12 +205,13 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 
 /* ---------- 셔플 순서 ---------- */
 .order { list-style: none; margin: 0; padding: 0; overflow: visible; position: relative; }
-.order li { display: grid; grid-template-columns: 28px 1fr auto; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; font-size: 0.9rem; }
+.order li { display: grid; grid-template-columns: 24px 1fr auto; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 8px; font-size: 0.9rem; }
 .order li:nth-child(odd) { background: rgba(255, 255, 255, 0.02); }
 .order li.done { opacity: 0.75; }
 .order li.cur { background: color-mix(in srgb, var(--accent) 20%, transparent); outline: 1px solid var(--accent); opacity: 1; }
 .order .o-no { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
-.order .o-name small { display: block; color: var(--muted); font-size: 0.72rem; }
+.order .o-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.order .o-name small { color: var(--muted); font-size: 0.72rem; margin-left: 6px; }
 .order .o-res { font-size: 0.82rem; white-space: nowrap; }
 .order .live { color: var(--good); font-weight: 700; }
 .order .unsold { color: var(--bad); }
@@ -298,8 +304,9 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 
 /* ---------- 반응형 ---------- */
 /* 화면이 좁으면 레일 → 맨 위 가로 배너 */
-@media (max-width: 1360px) {
-  .layout { grid-template-columns: minmax(0, 1fr) 380px; }
+@media (max-width: 1599px) {
+  .layout { grid-template-columns: minmax(0, 1fr) 340px 320px; }
+  .col-chat .chat-card { height: calc(100vh - 170px); }
   .brand-rail { grid-column: 1 / -1; position: relative; top: 0; height: auto; min-height: 0; }
   .brand-rail::before { inset: 6px; }
   .br-inner { flex-direction: row; gap: 14px; padding: 14px 20px; }
@@ -308,6 +315,12 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
   .br-title { font-size: 1.7rem; letter-spacing: 0.12em; }
   .br-line { width: 36px; height: 2px; background: linear-gradient(90deg, var(--accent), transparent); }
   .br-credit { bottom: auto; top: 50%; left: auto; right: 22px; transform: translateY(-50%); }
+}
+/* 더 좁으면 채팅은 아래로 (가로 전체) */
+@media (max-width: 1279px) {
+  .layout { grid-template-columns: minmax(0, 1fr) 360px; }
+  .col-chat { grid-column: 1 / -1; position: static; }
+  .col-chat .chat-card { height: 380px; min-height: 0; }
 }
 @media (max-width: 1100px) {
   .layout { grid-template-columns: 1fr; }
