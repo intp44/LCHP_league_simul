@@ -37,7 +37,11 @@
         <div class="create-pw">
           <input id="createPw" type="password" placeholder="방 만들기 비밀번호" autocomplete="current-password" />
           <label class="chk small"><input type="checkbox" id="createPwSave" /> 이 브라우저에 기억</label>
-          <label class="chk official-toggle"><input type="checkbox" id="createOfficial" /> 🏆 본선 <span class="muted small">체크하면 경매가 끝날 때 결과가 데이터 탭 통계에 저장됩니다 (방 안에서도 바꿀 수 있음)</span></label>
+          <label class="official-create" for="createOfficial">
+            <input type="checkbox" id="createOfficial" />
+            <span class="oc-title">🏆 본선으로 만들기</span>
+            <span class="oc-desc">경매가 끝나면 결과가 📊 데이터 탭 통계에 저장됩니다. 방 안에서도 바꿀 수 있어요.</span>
+          </label>
         </div>
         <button class="btn primary big" id="btnCreate">🎙 새 경매방 만들기 (진행자)</button>
         <p class="hint">방을 만든 이 브라우저가 <b>진행자(심판)</b>가 됩니다. 진행 중에는 이 브라우저를 계속 켜 두세요.</p>

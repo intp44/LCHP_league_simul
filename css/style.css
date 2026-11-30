@@ -455,3 +455,10 @@ body.on-data #roomInfo, body.on-data #presence { opacity: 0.5; }
 @media (max-width: 600px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .kpi-value { font-size: 1.3rem; } .top-tabs a { padding: 4px 9px; } }
 .tag-manual { display: inline-block; font-size: 0.7rem; padding: 1px 6px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
 .rank-list li.muted { display: block; text-align: center; padding: 14px 0; }
+/* 첫 화면 본선 체크 */
+.official-create { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; row-gap: 2px; align-items: center; margin: 10px 0 4px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 10px; cursor: pointer; text-align: left; transition: border-color 0.15s, background 0.15s; }
+.official-create input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.official-create .oc-title { font-weight: 700; color: var(--text); white-space: nowrap; }
+.official-create .oc-desc { grid-column: 2; font-size: 0.78rem; color: var(--muted); line-height: 1.45; }
+.official-create:has(input:checked) { border-style: solid; border-color: var(--accent); background: rgba(200, 162, 74, 0.1); }
+.official-create:has(input:checked) .oc-title { color: var(--accent2); }
