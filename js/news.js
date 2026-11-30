@@ -94,7 +94,7 @@ export function createNews(session, root) {
         ${a.kicker ? `<div class="nc-kicker">${esc(a.kicker)}</div>` : ''}
         <h2 class="nc-title">${esc(a.title)}</h2>
         ${a.subtitle ? `<p class="nc-sub">${esc(a.subtitle)}</p>` : ''}
-        <div class="nc-meta">${esc(a.author || '롤체일보')} · ${fmtDate(a.createdAt)}${a.updatedAt && a.updatedAt - (a.createdAt || 0) > 60000 ? ' · 수정됨' : ''}</div>
+        <div class="nc-meta">${esc(a.author || '렁키즈일보')} · ${fmtDate(a.createdAt)}${a.updatedAt && a.updatedAt - (a.createdAt || 0) > 60000 ? ' · 수정됨' : ''}</div>
         ${big || openId === a.id
           ? `<div class="nc-body">${renderMarkdown(a.body)}</div>
              <div class="nc-tools"><button class="btn sm ghost" data-edit="${esc(a.id)}">✏️ 수정</button><button class="btn sm ghost danger" data-del="${esc(a.id)}">🗑 삭제</button></div>`
@@ -104,7 +104,7 @@ export function createNews(session, root) {
       <section class="news-wrap">
         <header class="masthead">
           <div class="mh-top"><span>${fmtDate(Date.now())}</span><span>롤체병동 공식 소식지</span></div>
-          <h1>롤체일보</h1>
+          <h1>렁키즈일보</h1>
           <div class="mh-bottom"><span>📰 특집 기사 ${items.length}건</span><button class="btn sm primary" id="nwWrite">✍️ 기사 쓰기</button></div>
         </header>
         ${
@@ -125,7 +125,7 @@ export function createNews(session, root) {
             <label>말머리 <span class="muted small">(선택 · 예: 경매면, 3회차 특집)</span><input name="kicker" maxlength="30" value="${esc(a.kicker || '')}" /></label>
             <label>제목<input name="title" maxlength="120" required value="${esc(a.title || '')}" /></label>
             <label>부제 <span class="muted small">(선택)</span><input name="subtitle" maxlength="200" value="${esc(a.subtitle || '')}" /></label>
-            <label>글쓴이 <span class="muted small">(선택 · 비우면 롤체일보)</span><input name="author" maxlength="30" value="${esc(a.author || '')}" /></label>
+            <label>글쓴이 <span class="muted small">(선택 · 비우면 렁키즈일보)</span><input name="author" maxlength="30" value="${esc(a.author || '')}" /></label>
             <label>본문
               <textarea name="body" rows="18" maxlength="20000" required placeholder="## 소제목&#10;문단은 빈 줄로 나눕니다. **굵게**, *기울임*&#10;- 목록&#10;---  (구분선)">${esc(a.body || '')}</textarea></label>
             <p class="muted small">사용 가능한 서식: <code>## 소제목</code> <code>**굵게**</code> <code>*기울임*</code> <code>- 목록</code> <code>&gt; 인용</code> <code>---</code></p>
