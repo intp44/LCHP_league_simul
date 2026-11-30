@@ -63,7 +63,16 @@ export function createNews(session, root) {
   let editing = null; // null | 'new' | 기사 id
   let openId = null; // 펼쳐 읽는 기사
 
+  let comments = {}; // 기사 id → {댓글 id: {...}}
   root.innerHTML = `<div class="center-msg">뉴스 불러오는 중…</div>`;
+  fb.onValue(
+    fb.ref(db, 'newsComments'),
+    (snap) => {
+      comments = snap.val() || {};
+      renderComments();
+    },
+    () => {}
+  );
   fb.onValue(
     fb.ref(db, 'news'),
     (snap) => {
@@ -97,8 +106,17 @@ export function createNews(session, root) {
         <div class="nc-meta">${esc(a.author || '렁키즈일보')} · ${fmtDate(a.createdAt)}${a.updatedAt && a.updatedAt - (a.createdAt || 0) > 60000 ? ' · 수정됨' : ''}</div>
         ${big || openId === a.id
           ? `<div class="nc-body">${renderMarkdown(a.body)}</div>
-             <div class="nc-tools"><button class="btn sm ghost" data-edit="${esc(a.id)}">✏️ 수정</button><button class="btn sm ghost danger" data-del="${esc(a.id)}">🗑 삭제</button></div>`
-          : `<p class="nc-excerpt">${esc(String(a.body || '').replace(/[#*>\-]/g, '').replace(/\s+/g, ' ').slice(0, 120))}…</p><span class="nc-more">기사 읽기 →</span>`}
+             <div class="nc-tools"><button class="btn sm ghost" data-edit="${esc(a.id)}">✏️ 수정</button><button class="btn sm ghost danger" data-del="${esc(a.id)}">🗑 삭제</button></div>
+             <section class="nc-comments" data-cm="${esc(a.id)}">
+               <h4>💬 댓글 <span data-cmcount="${esc(a.id)}"></span></h4>
+               <ul class="cm-list" data-cmlist="${esc(a.id)}"></ul>
+               <form class="cm-form" data-cmform="${esc(a.id)}" autocomplete="off">
+                 <input name="nick" class="cm-nick" placeholder="닉네임" maxlength="12" value="${esc(savedNick())}" required />
+                 <input name="text" placeholder="댓글을 남겨주세요 (최대 300자)" maxlength="300" required />
+                 <button class="btn sm primary" type="submit">등록</button>
+               </form>
+             </section>`
+          : `<p class="nc-excerpt">${esc(String(a.body || '').replace(/[#*>\-]/g, '').replace(/\s+/g, ' ').slice(0, 120))}…</p><span class="nc-more">기사 읽기 → <span class="nc-cmc" data-cmcount="${esc(a.id)}"></span></span>`}
       </article>`;
     root.innerHTML = `
       <section class="news-wrap">
@@ -113,7 +131,74 @@ export function createNews(session, root) {
             : `<section class="card empty-card"><h2>아직 기사가 없어요</h2><p>본선이 끝나면 <b>✍️ 기사 쓰기</b>로 특집 기사를 올려보세요. 방 만들기 비밀번호가 필요합니다.</p></section>`
         }
       </section>`;
+    renderComments();
   }
+
+  // ---------- 댓글 ----------
+  const NICK_KEY = 'auction-chat-nick';
+  function savedNick() {
+    try {
+      return localStorage.getItem(NICK_KEY) || '';
+    } catch {
+      return '';
+    }
+  }
+  const timeAgo = (t) => {
+    if (!t) return '';
+    const s = (Date.now() - t) / 1000;
+    if (s < 60) return '방금';
+    if (s < 3600) return `${Math.floor(s / 60)}분 전`;
+    if (s < 86400) return `${Math.floor(s / 3600)}시간 전`;
+    return new Date(t).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' });
+  };
+  /** 기사 화면은 그대로 두고 댓글 목록과 개수만 다시 그린다 (입력 중인 글이 지워지지 않게) */
+  function renderComments() {
+    const canMod = !!savedPw();
+    root.querySelectorAll('[data-cmcount]').forEach((el) => {
+      const n = Object.keys(comments[el.dataset.cmcount] || {}).length;
+      el.textContent = n ? (el.classList.contains('nc-cmc') ? `· 💬 ${n}` : n) : '';
+    });
+    root.querySelectorAll('[data-cmlist]').forEach((ul) => {
+      const list = Object.entries(comments[ul.dataset.cmlist] || {})
+        .map(([cid, c]) => ({ cid, ...c }))
+        .sort((a, b) => (a.ts || 0) - (b.ts || 0));
+      ul.innerHTML = list.length
+        ? list
+            .map(
+              (c) => `<li class="${c.uid === session.uid ? 'mine' : ''}">
+                <div class="cm-head"><b>${esc(c.name)}</b><span class="muted small">${timeAgo(c.ts)}</span>
+                ${c.uid === session.uid || canMod ? `<button class="cm-del" data-cmdel="${esc(ul.dataset.cmlist)}/${esc(c.cid)}" data-own="${c.uid === session.uid ? 1 : ''}" title="댓글 삭제">✕</button>` : ''}</div>
+                <div class="cm-text">${esc(c.text)}</div></li>`
+            )
+            .join('')
+        : '<li class="cm-empty muted small">첫 댓글을 남겨보세요</li>';
+    });
+  }
+  let lastComment = 0;
+  root.addEventListener('submit', async (e) => {
+    const form = e.target.closest('[data-cmform]');
+    if (!form) return;
+    e.preventDefault();
+    const nid = form.dataset.cmform;
+    const name = String(form.nick.value || '').replace(/[👑🎙]/gu, '').trim().slice(0, 12);
+    const text = String(form.text.value || '').trim().slice(0, 300);
+    if (!name || !text) return;
+    if (Date.now() - lastComment < 3200) return toast('너무 빨라요 · 3초 뒤에 다시 남겨주세요', 'error');
+    try {
+      localStorage.setItem(NICK_KEY, name);
+    } catch {}
+    const cid = fb.push(fb.ref(db, 'newsComments/' + nid)).key;
+    try {
+      await fb.update(fb.ref(db), {
+        [`newsComments/${nid}/${cid}`]: { uid: session.uid, name, text, ts: fb.serverTimestamp() },
+        [`newsCommentLast/${session.uid}`]: fb.serverTimestamp(),
+      });
+      lastComment = Date.now();
+      form.text.value = '';
+    } catch (err) {
+      toast('댓글 등록 실패 · 너무 빠르게 남겼거나 연결이 불안정합니다', 'error');
+    }
+  });
 
   function renderEditor() {
     const a = editing === 'new' ? {} : items.find((x) => x.id === editing) || {};
@@ -178,6 +263,16 @@ export function createNews(session, root) {
   }
 
   root.addEventListener('click', async (e) => {
+    const cdel = e.target.closest('[data-cmdel]');
+    if (cdel) {
+      e.stopPropagation();
+      if (!confirm('이 댓글을 삭제할까요?')) return;
+      const [nid, cid] = cdel.dataset.cmdel.split('/');
+      const upd = { [`newsComments/${nid}/${cid}`]: null };
+      if (!cdel.dataset.own) upd['newsProof/' + nid] = savedPw(); // 진행자가 남의 댓글을 지울 때는 비밀번호로 확인
+      fb.update(fb.ref(db), upd).catch((err) => toast(/permission/i.test(err.code || err.message) ? '삭제 권한이 없습니다' : '삭제 실패: ' + err.message, 'error'));
+      return;
+    }
     if (e.target.closest('#nwWrite')) {
       editing = 'new';
       return render();
@@ -194,7 +289,7 @@ export function createNews(session, root) {
       if (!confirm('이 기사를 삭제할까요?')) return;
       const pw = savedPw() || prompt('방 만들기 비밀번호') || '';
       try {
-        await fb.update(fb.ref(db), { ['news/' + del.dataset.del]: null, ['newsProof/' + del.dataset.del]: pw });
+        await fb.update(fb.ref(db), { ['news/' + del.dataset.del]: null, ['newsProof/' + del.dataset.del]: pw, ['newsComments/' + del.dataset.del]: null });
         toast('기사를 삭제했습니다');
       } catch (err) {
         toast(/permission/i.test(err.code || err.message) ? '비밀번호가 틀렸습니다' : '삭제 실패: ' + err.message, 'error');
