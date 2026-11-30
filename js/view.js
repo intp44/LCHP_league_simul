@@ -138,7 +138,7 @@ export function createView(ctx) {
           .map(
             (m) => `<li><span class="m-name">${esc(playerName(S, m.pid))}</span>
               <span class="m-memo">${esc(playerMemo(S, m.pid))}</span>
-              <span class="m-price">${m.random ? '랜덤 0' : m.price}</span></li>`
+              <span class="m-price">${m.random ? '랜덤 0' : m.pre ? `<small class="m-pre">사전</small> ${m.price}` : m.price}</span></li>`
           )
           .join('');
         const empties = setup

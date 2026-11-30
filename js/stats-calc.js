@@ -99,6 +99,10 @@ export function computeStats(archives) {
           s.random++;
           c.randomGot++;
           s.hist.push({ g: gi, price: 0, random: true });
+        } else if (m.pre) {
+          // 사전 배정: 경매로 정해진 값이 아니라서 몸값 통계에서는 뺀다
+          s.pre = (s.pre || 0) + 1;
+          s.hist.push({ g: gi, price: m.price, random: true });
         } else {
           s.prices.push(m.price);
           s.hist.push({ g: gi, price: m.price });
@@ -154,9 +158,9 @@ export function computeStats(archives) {
       });
     }
 
-    const soldPrices = g.teams.flatMap((t) => t.members.filter((m) => !m.random).map((m) => m.price));
+    const soldPrices = g.teams.flatMap((t) => t.members.filter((m) => !m.random && !m.pre).map((m) => m.price));
     const top = g.teams
-      .flatMap((t) => t.members.filter((m) => !m.random).map((m) => ({ name: pname(m.pid), price: m.price, team: t.name })))
+      .flatMap((t) => t.members.filter((m) => !m.random && !m.pre).map((m) => ({ name: pname(m.pid), price: m.price, team: t.name })))
       .sort((a, b) => b.price - a.price)[0];
     const wTeam = winner !== null ? byIndex.get(winner) : null;
     gameRows.push({
@@ -218,7 +222,8 @@ export function computeStats(archives) {
       wins: c.wins,
       decided: c.decided,
     }))
-    .sort((a, b) => (b.avgSpent ?? 0) - (a.avgSpent ?? 0));
+    // 명장 순위: 승률 → 우승 횟수 → 출전 횟수 → 입찰 성공률
+    .sort((a, b) => (b.winRate ?? -1) - (a.winRate ?? -1) || b.wins - a.wins || b.apps - a.apps || (b.bidWinRate ?? -1) - (a.bidWinRate ?? -1));
 
   const pairRows = [...pairs.entries()]
     .map(([k, n]) => ({ captain: k.split('|')[0], player: k.split('|')[1], n }))

@@ -105,7 +105,7 @@ export function buildArchive(S, roomId) {
   S.teams.forEach((t, i) => {
     if (t.active === false) return;
     const members = Object.entries(t.members || {})
-      .map(([pid, m]) => ({ pid, price: m.price || 0, round: m.round || 0, random: !!m.random, seq: m.seq || 0 }))
+      .map(([pid, m]) => ({ pid, price: m.price || 0, round: m.round || 0, random: !!m.random, pre: !!m.pre, seq: m.seq || 0 }))
       .sort((a, b) => a.seq - b.seq);
     const spent = members.reduce((a, m) => a + m.price, 0);
     teams.push({ i, name: t.name, captain: t.captain, startGold: typeof t.startGold === 'number' ? t.startGold : t.gold + spent, endGold: t.gold, members });
@@ -370,24 +370,42 @@ export async function initHost(ctx, slot) {
     }
   }
 
-  async function confirmRoster(teams, players) {
+  /** 사전 배정(경매 없이 미리 팀에 넣은 사람)을 팀에 반영한다. 반환: 경매에 나갈 pid 목록 */
+  function applyPre(teamsArr, players, pre) {
+    let seq = 0;
+    const logs = [];
+    for (const pid of Object.keys(players).sort()) {
+      const a = pre?.[pid];
+      if (!a) continue;
+      const t = teamsArr[a.team];
+      t.members[pid] = { price: a.price, seq: ++seq, round: 0, pre: true };
+      t.gold -= a.price;
+      logs.push(`${players[pid].name} → ${t.name} (${a.price}골드)`);
+    }
+    const auctionPids = Object.keys(players).sort().filter((pid) => !pre?.[pid]);
+    return { auctionPids, seq, logs };
+  }
+
+  async function confirmRoster(teams, players, pre = {}) {
     await withBusy(async () => {
       const seed = generateSeed();
       const hash = await sha256Hex(seed);
-      const pids = Object.keys(players).sort();
+      const teamsArr = teams.map((t) => ({ name: t.name, captain: t.captain, gold: t.gold ?? START_GOLD, startGold: t.gold ?? START_GOLD, members: {}, active: t.active, cap: t.cap }));
+      const { auctionPids: pids, seq, logs: preLogs } = applyPre(teamsArr, players, pre);
       const order = shuffleWithSeed(pids, seed);
       S = normalizeState({
         phase: 'ready',
         round: 1,
         paused: false,
-        teams: teams.map((t) => ({ name: t.name, captain: t.captain, gold: t.gold ?? START_GOLD, startGold: t.gold ?? START_GOLD, members: {}, active: t.active, cap: t.cap })),
+        teams: teamsArr,
+        pre,
         players,
         orders: { r1: order },
         results: {},
         shuffle: { r1: { hash, input: pids } },
         cursor: -1,
         current: null,
-        seq: 0,
+        seq,
         official: S.official,
         game: S.game || 1,
         lots: {},
@@ -396,8 +414,9 @@ export async function initHost(ctx, slot) {
       const act = teams.filter((t) => t.active);
       const goldLine = act.map((t) => `${t.name} ${t.gold ?? START_GOLD}`).join(' · ');
       await commit([
-        [`참가: 팀 ${act.length}개 · 팀원 ${pids.length}명 · 팀당 정원 ${act[0]?.cap ?? 0}명`, 'admin'],
+        [`참가: 팀 ${act.length}개 · 팀원 ${Object.keys(players).length}명 (경매 ${pids.length}명) · 팀당 정원 ${act[0]?.cap ?? 0}명`, 'admin'],
         [`시작 골드: ${goldLine}`, 'admin'],
+        ...(preLogs.length ? [[`사전 배정: ${preLogs.join(' · ')}`, 'admin']] : []),
         [`명단 확정 · 1라운드 셔플 시드 해시 공개: ${hash.slice(0, 16)}…`, 'admin'],
       ], {
         'secrets/seeds': { r1: seed },
@@ -427,14 +446,15 @@ export async function initHost(ctx, slot) {
         .join(' · ');
       const players = {};
       for (const [pid, p] of Object.entries(S.players || {})) players[pid] = { name: p.name, memo: p.memo || '' };
-      const pids = Object.keys(players).sort();
-      if (!pids.length) throw new Error('팀원 명단이 비어 있습니다');
+      if (!Object.keys(players).length) throw new Error('팀원 명단이 비어 있습니다');
       const teams = S.teams.map((t) => {
         // 예전 방(시작 골드 기록 없음)은 남은 골드 + 낙찰가 합계로 복원
         const spent = Object.values(t.members || {}).reduce((a, m) => a + (m.price || 0), 0);
         const start = typeof t.startGold === 'number' ? t.startGold : t.gold + spent;
         return { name: t.name, captain: t.captain, gold: start, startGold: start, members: {}, active: t.active !== false, cap: t.cap };
       });
+      const pre = S.pre || {};
+      const { auctionPids: pids, seq } = applyPre(teams, players, pre); // 사전 배정은 그대로 다시 적용
       const seed = generateSeed();
       const hash = await sha256Hex(seed);
       const prevRound = S.round;
@@ -449,7 +469,8 @@ export async function initHost(ctx, slot) {
         shuffle: { r1: { hash, input: pids } },
         cursor: -1,
         current: null,
-        seq: 0,
+        seq,
+        pre,
         lastEvent: { id: eventId(), type: 'restart' },
         official: S.official,
         game: (S.game || 1) + 1,
@@ -851,12 +872,18 @@ export async function initHost(ctx, slot) {
         </div>
         <div class="roster-grid">
           ${Array.from({ length: PLAYER_COUNT }, (_, j) => `
-            <div class="rrow">
+            <div class="rrow player-row ${pv(j, 'team') !== '' ? 'pre' : ''}">
               <span class="idx">${j + 1}</span>
               <input name="pname${j}" placeholder="이름" value="${esc(pv(j, 'name'))}" maxlength="20" />
               <input name="pmemo${j}" placeholder="희망 라인 - 하고싶은말 (선택)" value="${esc(pv(j, 'memo'))}" maxlength="60" />
+              <select name="pteam${j}" class="pre-team" title="경매 없이 미리 팀에 넣기">
+                <option value="">경매</option>
+                ${Array.from({ length: TEAM_COUNT }, (_, i) => `<option value="${i}" ${String(pv(j, 'team')) === String(i) ? 'selected' : ''}>→ ${i + 1}번 팀</option>`).join('')}
+              </select>
+              <label class="gold-in pre-price" title="사전 배정 가격 (그 팀 골드에서 차감)"><input name="pprice${j}" type="number" inputmode="numeric" min="0" step="${BID_STEP}" value="${esc(pv(j, 'price') === '' ? 0 : pv(j, 'price'))}" /><span>G</span></label>
             </div>`).join('')}
         </div>
+        <p class="muted small roster-note">오른쪽에서 팀을 고르면 그 사람은 경매 없이 그 팀으로 바로 들어갑니다 (사전 배정). 가격을 넣으면 그 팀 골드에서 미리 빠집니다.</p>
         <button type="submit" class="btn primary big">✅ 명단 확정 &amp; 1라운드 셔플</button>
       </form>`;
     const form = $('#rosterForm');
@@ -871,16 +898,23 @@ export async function initHost(ctx, slot) {
         players: Array.from({ length: PLAYER_COUNT }, (_, j) => ({
           name: String(f.get('pname' + j) || '').trim(),
           memo: String(f.get('pmemo' + j) || '').trim(),
+          team: String(f.get('pteam' + j) ?? ''),
+          price: String(f.get('pprice' + j) ?? '0').trim(),
         })),
       };
     };
     const syncPreview = () => {
       const d = readForm();
       ctx.setupPreview = d.teams.map((t, i) => ({ name: t.name || DEFAULT_TEAM_NAMES[i], captain: t.captain, gold: t.gold, active: !!t.captain }));
+      // 사전 배정 선택칸의 팀 이름을 입력 중인 값으로 갱신
+      form.querySelectorAll('.pre-team').forEach((sel) =>
+        [...sel.options].slice(1).forEach((o, i) => (o.textContent = `→ ${d.teams[i].name || DEFAULT_TEAM_NAMES[i]}${d.teams[i].captain ? '' : ' (제외)'}`))
+      );
       ctx.emit('setupPreview');
       return d;
     };
-    form.addEventListener('input', () => {
+    form.addEventListener('input', (e) => {
+      if (e.target?.classList?.contains('pre-team')) e.target.closest('.rrow').classList.toggle('pre', e.target.value !== '');
       const d = syncPreview();
       try {
         localStorage.setItem(DRAFT_KEY, JSON.stringify(d));
@@ -915,6 +949,8 @@ export async function initHost(ctx, slot) {
       for (let j = 0; j < PLAYER_COUNT; j++) {
         form.elements['pname' + j].value = `선수${String(j + 1).padStart(2, '0')}`;
         form.elements['pmemo' + j].value = `${pos[j % 5]} / ${tier[(j * 3) % tier.length]}`;
+        form.elements['pteam' + j].value = '';
+        form.elements['pteam' + j].closest('.rrow').classList.remove('pre');
       }
       form.dispatchEvent(new Event('input'));
     });
@@ -940,8 +976,26 @@ export async function initHost(ctx, slot) {
         return { name: t.name || DEFAULT_TEAM_NAMES[i], captain: t.captain, gold: active ? golds[i] : 0, active, cap: active ? cap : 0 };
       });
       const players = {};
-      filled.forEach((p, j) => (players['p' + String(j).padStart(2, '0')] = { name: p.name, memo: p.memo }));
-      confirmRoster(teams, players);
+      const pre = {};
+      filled.forEach((p, j) => {
+        const pid = 'p' + String(j).padStart(2, '0');
+        players[pid] = { name: p.name, memo: p.memo };
+        if (p.team !== '') pre[pid] = { team: Number(p.team), price: p.price === '' ? 0 : Number(p.price) };
+      });
+      // 사전 배정 검사
+      for (const [pid, a] of Object.entries(pre)) {
+        const nm = players[pid].name;
+        if (!teams[a.team]?.active) return toast(`${nm}: ${a.team + 1}번 팀은 팀장이 없어서 이번 경매에서 빠진 팀입니다`, 'error');
+        if (!Number.isInteger(a.price) || a.price < 0 || a.price % BID_STEP !== 0) return toast(`${nm}: 사전 배정 가격은 0 이상 ${BID_STEP} 단위로 입력하세요`, 'error');
+      }
+      for (const i of activeIdx) {
+        const mine = Object.values(pre).filter((a) => a.team === i);
+        if (mine.length > cap) return toast(`${teams[i].name}: 사전 배정 ${mine.length}명이 팀당 정원 ${cap}명을 넘습니다`, 'error');
+        const cost = mine.reduce((s, a) => s + a.price, 0);
+        if (cost > teams[i].gold) return toast(`${teams[i].name}: 사전 배정 가격 합계 ${cost}가 시작 골드 ${teams[i].gold}보다 많습니다`, 'error');
+      }
+      if (Object.keys(pre).length >= filled.length) return toast('경매할 팀원이 1명 이상 남아 있어야 합니다', 'error');
+      confirmRoster(teams, players, pre);
     });
   }
 

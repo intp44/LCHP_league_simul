@@ -462,3 +462,12 @@ body.on-data #roomInfo, body.on-data #presence { opacity: 0.5; }
 .official-create .oc-desc { grid-column: 2; font-size: 0.78rem; color: var(--muted); line-height: 1.45; }
 .official-create:has(input:checked) { border-style: solid; border-color: var(--accent); background: rgba(200, 162, 74, 0.1); }
 .official-create:has(input:checked) .oc-title { color: var(--accent2); }
+/* 사전 배정 */
+.rrow.player-row { grid-template-columns: 26px 1fr 1.2fr 96px 84px; }
+.rrow.player-row .pre-price { visibility: hidden; }
+.rrow.player-row.pre .pre-price { visibility: visible; }
+.rrow.player-row.pre .pre-team { border-color: var(--accent); color: var(--accent2); font-weight: 700; }
+.rrow.player-row select { padding: 8px 6px; font-size: 0.82rem; }
+.m-pre { font-size: 0.66rem; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 0 5px; margin-right: 2px; font-weight: 600; }
+.rk-badge { font-weight: 800; color: var(--muted); }
+@media (max-width: 760px) { .rrow.player-row { grid-template-columns: 22px 1fr 1fr; } .rrow.player-row .pre-team { grid-column: 2; } .rrow.player-row .pre-price { grid-column: 3; } }

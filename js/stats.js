@@ -145,12 +145,12 @@ export function createStats(session, root) {
         </section>
 
         <section class="card span-2">
-          <div class="card-head"><h2>👑 팀장 리포트</h2></div>
+          <div class="card-head"><h2>👑 명장 순위</h2><span class="muted small">승률 → 우승 횟수 → 출전 횟수 순</span></div>
           <div class="table-scroll"><table class="dtable">
-            <thead><tr><th>팀장</th><th>출전</th><th>승률</th><th>평균 지출</th><th>평균 남긴 골드</th><th title="입찰에 참여한 매물에서 평균 몇 번 불렀나">매물당 입찰</th><th title="매물마다 첫 입찰을 건 비율">첫 입찰률</th><th title="입찰에 참여한 매물 중 실제로 가져간 비율">입찰 성공률</th><th>최고가 영입</th><th>0골드 영입</th></tr></thead>
+            <thead><tr><th>#</th><th>팀장</th><th>출전</th><th>승률</th><th>평균 지출</th><th>평균 남긴 골드</th><th title="입찰에 참여한 매물에서 평균 몇 번 불렀나">매물당 입찰</th><th title="매물마다 첫 입찰을 건 비율">첫 입찰률</th><th title="입찰에 참여한 매물 중 실제로 가져간 비율">입찰 성공률</th><th>최고가 영입</th><th>0골드 영입</th></tr></thead>
             <tbody>${S.captains
               .map(
-                (c) => `<tr><td class="strong">${esc(c.name)}</td><td>${c.apps}</td>
+                (c, i) => `<tr><td><span class="rk-badge ${i < 3 && c.winRate != null ? 'top' + (i + 1) : ''}">${i < 3 && c.winRate != null ? ['🥇', '🥈', '🥉'][i] : i + 1}</span></td><td class="strong">${esc(c.name)}</td><td>${c.apps}</td>
                 <td>${c.winRate == null ? '—' : `${pct(c.winRate)} <small class="muted">${c.wins}/${c.decided}</small>`}</td>
                 <td class="num gold">${fmt(c.avgSpent)}</td><td class="num">${fmt(c.avgLeft)}</td><td>${fmt(c.bidsPerLot, 1)}</td>
                 <td>${pct(c.firstBidRate)}</td><td>${pct(c.bidWinRate)}</td>
