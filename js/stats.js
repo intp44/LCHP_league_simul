@@ -2,6 +2,7 @@
 import * as fb from './firebase.js';
 import { esc, toast } from './model.js';
 import { computeStats } from './stats-calc.js';
+import { buildHeadlines } from './headlines.js';
 
 const fmt = (n, d = 0) => (n == null || Number.isNaN(n) ? '—' : Number(n).toLocaleString('ko-KR', { maximumFractionDigits: d, minimumFractionDigits: d }));
 const pct = (r) => (r == null ? '—' : `${Math.round(r * 100)}%`);
@@ -92,6 +93,14 @@ export function createStats(session, root) {
         <h1>📊 <span class="grad">롤체병동 데이터</span></h1>
         <p class="muted">본선 ${o.games}회 · 참가자 ${o.players}명 기준${o.decided < o.games ? ` · 우승 팀 입력 ${o.decided}회` : ''}</p>
       </div>
+
+      ${(() => {
+        const hs = buildHeadlines(archives, S);
+        return hs.length
+          ? `<section class="card headlines"><div class="card-head"><h2>📢 자동 속보</h2><span class="muted small">${hs[0].game}회차 기준 · 본선이 끝나면 자동으로 바뀝니다 · 기사는 📰 뉴스 탭</span></div>
+            <ul class="hl-list">${hs.map((h, i) => `<li class="${i === 0 ? 'lead' : ''}"><span class="hl-ic">${h.icon}</span><span>${h.html}</span></li>`).join('')}</ul></section>`
+          : '';
+      })()}
 
       <div class="kpis">
         ${kpi('본선 경매', `${o.games}<small>회</small>`)}

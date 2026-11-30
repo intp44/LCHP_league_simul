@@ -127,6 +127,18 @@
         ".write": "auth != null && ((!data.exists() && newData.child('hostUid').val() === auth.uid && newData.child('roomId').isString() && $aid.beginsWith(newData.child('roomId').val() + '-') && root.child('rooms').child(newData.child('roomId').val()).child('meta/hostUid').val() === auth.uid) || (data.exists() && data.child('hostUid').val() === auth.uid && (!newData.exists() || newData.child('hostUid').val() === auth.uid)))",
         ".validate": "$aid.matches(/^[A-Za-z0-9]{4,12}-[0-9]{1,3}$/)"
       }
+    },
+    "news": {
+      ".read": "auth != null",
+      "$nid": {
+        ".write": "auth != null && $nid.matches(/^[A-Za-z0-9_-]{4,40}$/) && root.child('config/createPassword').exists() && newData.parent().parent().child('newsProof').child($nid).val() === root.child('config/createPassword').val()",
+        ".validate": "newData.hasChildren(['title', 'body', 'createdAt']) && newData.child('title').isString() && newData.child('title').val().length >= 1 && newData.child('title').val().length <= 120 && newData.child('body').isString() && newData.child('body').val().length <= 20000"
+      }
+    },
+    "newsProof": {
+      "$nid": {
+        ".write": "auth != null && newData.isString() && root.child('config/createPassword').exists() && newData.val() === root.child('config/createPassword').val()"
+      }
     }
   }
 }

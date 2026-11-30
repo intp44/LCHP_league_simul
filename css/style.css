@@ -481,3 +481,49 @@ body.on-data #roomInfo, body.on-data #presence { opacity: 0.5; }
 .vs-avg.up { color: #f59e8b; }
 .vs-avg.down { color: #7dd3a8; }
 .cap-hist { font-size: 0.74rem; color: var(--muted); font-weight: 500; }
+/* 자동 속보 */
+.headlines { margin-bottom: 16px; }
+.hl-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 20px; }
+.hl-list li { display: flex; gap: 8px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.04); font-size: 0.92rem; }
+.hl-list li b { color: var(--accent2); font-weight: 700; }
+.hl-list li.lead { grid-column: 1 / -1; font-size: 1.12rem; font-weight: 700; padding: 4px 0 10px; }
+.hl-ic { flex: none; width: 1.4em; text-align: center; }
+@media (max-width: 760px) { .hl-list { grid-template-columns: 1fr; } }
+
+/* ---------- 뉴스 탭 ---------- */
+.news-view { padding: 16px; max-width: 980px; margin: 0 auto; }
+.masthead { text-align: center; border-bottom: 3px double rgba(200, 162, 74, 0.6); padding-bottom: 10px; margin: 6px 0 20px; }
+.masthead h1 { margin: 6px 0; font-family: 'Noto Serif KR', 'Nanum Myeongjo', 'AppleMyungjo', serif; font-size: 3rem; font-weight: 900; letter-spacing: 0.3em; text-indent: 0.3em; background: linear-gradient(180deg, #fff3c9, var(--accent)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.mh-top, .mh-bottom { display: flex; justify-content: space-between; align-items: center; font-size: 0.78rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: 6px; }
+.mh-top { border-top: 0; border-bottom: 1px solid var(--line); padding: 0 0 6px; }
+.news-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; margin-bottom: 16px; cursor: pointer; }
+.news-card.lead, .news-card.open { cursor: default; }
+.news-card.lead { padding: 26px 30px; border-color: rgba(200, 162, 74, 0.35); }
+.nc-kicker { display: inline-block; font-size: 0.75rem; font-weight: 800; color: #1a1405; background: var(--accent); padding: 2px 8px; border-radius: 4px; margin-bottom: 8px; }
+.nc-title { margin: 0 0 6px; font-family: 'Noto Serif KR', 'AppleMyungjo', serif; font-size: 1.3rem; line-height: 1.35; }
+.news-card.lead .nc-title { font-size: 2rem; }
+.nc-sub { margin: 0 0 10px; color: var(--accent2); font-weight: 600; line-height: 1.5; }
+.news-card.lead .nc-sub { font-size: 1.05rem; }
+.nc-meta { font-size: 0.78rem; color: var(--muted); padding-bottom: 12px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+.nc-excerpt { color: var(--muted); font-size: 0.9rem; line-height: 1.6; margin: 0 0 6px; }
+.nc-more { font-size: 0.82rem; color: var(--accent2); font-weight: 700; }
+.nc-body { line-height: 1.85; font-size: 0.98rem; }
+.nc-body h3 { font-size: 1.15rem; margin: 26px 0 8px; color: var(--accent2); }
+.nc-body h4 { font-size: 1rem; margin: 18px 0 6px; }
+.nc-body p { margin: 0 0 14px; }
+.nc-body ul { margin: 0 0 14px; padding-left: 20px; }
+.nc-body li { margin-bottom: 4px; }
+.nc-body b { color: var(--text); }
+.nc-body hr { border: 0; border-top: 1px solid var(--line); margin: 22px 0; }
+.nc-body blockquote { margin: 0 0 14px; padding: 6px 14px; border-left: 3px solid var(--accent); color: var(--muted); }
+.nc-tools { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+.news-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.news-grid .news-card { margin: 0; }
+.news-grid .news-card.open { grid-column: 1 / -1; }
+.news-editor { margin: 0; }
+.nw-form { display: grid; gap: 10px; }
+.nw-form label { display: grid; gap: 4px; font-size: 0.85rem; font-weight: 600; }
+.nw-form textarea { font-family: inherit; line-height: 1.6; resize: vertical; }
+.nw-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.news-card.preview { margin-top: 16px; cursor: default; }
+@media (max-width: 760px) { .news-grid { grid-template-columns: 1fr; } .masthead h1 { font-size: 2.2rem; } .news-card.lead { padding: 18px; } .news-card.lead .nc-title { font-size: 1.5rem; } }
