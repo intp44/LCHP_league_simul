@@ -110,7 +110,22 @@
         },
         "createProof": {
           ".write": "auth != null && !data.exists() && newData.isString() && root.child('config/createPassword').exists() && newData.val() === root.child('config/createPassword').val()"
-        }
+        },
+        ".write": "auth != null && !newData.exists() && data.exists() && (data.child('meta/hostUid').val() === auth.uid || (data.child('meta/createdAt').isNumber() && data.child('meta/createdAt').val() < now - 86400000))"
+      }
+    },
+    "roomIndex": {
+      ".read": "auth != null",
+      "$room": {
+        ".write": "auth != null && ((!data.exists() && newData.exists() && newData.parent().parent().child('rooms').child($room).child('meta/hostUid').val() === auth.uid) || (data.exists() && !newData.exists() && (data.val() < now - 86400000 || root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid || !newData.parent().parent().child('rooms').child($room).exists())))",
+        ".validate": "newData.val() === now"
+      }
+    },
+    "archive": {
+      ".read": "auth != null",
+      "$aid": {
+        ".write": "auth != null && ((!data.exists() && newData.child('hostUid').val() === auth.uid && newData.child('roomId').isString() && $aid.beginsWith(newData.child('roomId').val() + '-') && root.child('rooms').child(newData.child('roomId').val()).child('meta/hostUid').val() === auth.uid) || (data.exists() && data.child('hostUid').val() === auth.uid && (!newData.exists() || newData.child('hostUid').val() === auth.uid)))",
+        ".validate": "$aid.matches(/^[A-Za-z0-9]{4,12}-[0-9]{1,3}$/)"
       }
     }
   }

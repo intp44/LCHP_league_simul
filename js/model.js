@@ -57,7 +57,12 @@ export function normalizeState(raw) {
   }
   if (s.current) {
     s.current.high = s.current.high || null;
+    s.current.bids = asArray(s.current.bids);
   } else s.current = null;
+  s.official = !!s.official; // 본선 여부 (true 면 종료 시 결과 보관함에 저장)
+  s.game = s.game || 1; // 같은 방에서 '다시 경매'한 횟수 (보관함 키에 사용)
+  s.lots = s.lots || {}; // 매물별 기록 (입찰 과정 포함)
+  s.winner = typeof s.winner === 'number' ? s.winner : null; // 내전 우승 팀
   s.cursor = typeof s.cursor === 'number' ? s.cursor : -1;
   s.seq = s.seq || 0;
   s.nextAt = s.nextAt || 0;

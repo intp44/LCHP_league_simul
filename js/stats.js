@@ -1,0 +1,253 @@
+// 데이터 탭: 본선 결과 보관함(archive)을 읽어서 통계 화면을 그린다.
+import * as fb from './firebase.js';
+import { esc, toast } from './model.js';
+import { computeStats } from './stats-calc.js';
+
+const fmt = (n, d = 0) => (n == null || Number.isNaN(n) ? '—' : Number(n).toLocaleString('ko-KR', { maximumFractionDigits: d, minimumFractionDigits: d }));
+const pct = (r) => (r == null ? '—' : `${Math.round(r * 100)}%`);
+const date = (t) => (t ? new Date(t).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric', weekday: 'short' }) : '—');
+const mins = (ms) => (ms ? `${Math.round(ms / 60000)}분` : '—');
+
+/** 가로 막대 (한 가지 색, 값 직접 표기) */
+function barChart(rows, { label, value, suffix = '', note } = {}) {
+  const max = Math.max(1, ...rows.map((r) => value(r) || 0));
+  return `<div class="hbars">${rows
+    .map((r) => {
+      const v = value(r);
+      const w = v == null ? 0 : Math.max(2, (v / max) * 100);
+      return `<div class="hbar" title="${esc(label(r))}: ${fmt(v)}${suffix}${note ? ' · ' + esc(note(r)) : ''}">
+        <span class="hb-label">${esc(label(r))}</span>
+        <span class="hb-track"><i style="width:${w}%"></i></span>
+        <span class="hb-val">${fmt(v)}${suffix}${note ? `<small>${esc(note(r))}</small>` : ''}</span></div>`;
+    })
+    .join('')}</div>`;
+}
+
+/** 몸값 추이 미니 그래프 */
+function sparkline(hist) {
+  const pts = hist.filter((h) => !h.random);
+  if (pts.length < 2) return '<span class="muted small">—</span>';
+  const W = 72, H = 22, max = Math.max(...pts.map((p) => p.price), 1), min = Math.min(...pts.map((p) => p.price));
+  const span = Math.max(1, max - min);
+  const xy = pts.map((p, i) => [(i / (pts.length - 1)) * (W - 4) + 2, H - 3 - ((p.price - min) / span) * (H - 6)]);
+  const up = pts[pts.length - 1].price >= pts[0].price;
+  return `<svg class="spark ${up ? 'up' : 'down'}" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}"><title>${pts.map((p) => p.price).join(' → ')}</title>
+    <polyline points="${xy.map((p) => p.join(',')).join(' ')}" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+    <circle cx="${xy[xy.length - 1][0]}" cy="${xy[xy.length - 1][1]}" r="2.5" /></svg>`;
+}
+
+const PLAYER_COLS = [
+  ['name', '이름', (r) => r.name],
+  ['apps', '출전', (r) => r.apps],
+  ['avg', '평균가', (r) => r.avg],
+  ['max', '최고', (r) => r.max],
+  ['min', '최저', (r) => r.min],
+  ['r1UnsoldRate', '1R 유찰률', (r) => r.r1UnsoldRate],
+  ['random', '0골드', (r) => r.random],
+  ['avgBids', '평균 입찰', (r) => r.avgBids],
+  ['winRate', '승률', (r) => r.winRate],
+];
+
+export function createStats(session, root) {
+  const { db, uid } = session;
+  let archives = {};
+  let sortKey = 'avg';
+  let sortDir = -1;
+  let loaded = false;
+
+  root.innerHTML = `<div class="center-msg">통계 불러오는 중…</div>`;
+  fb.onValue(
+    fb.ref(db, 'archive'),
+    (snap) => {
+      archives = snap.val() || {};
+      loaded = true;
+      render();
+    },
+    (err) => {
+      root.innerHTML = `<section class="card error-card"><h2>통계를 읽을 수 없습니다</h2><p>Firebase 보안 규칙에 <code>archive</code> 항목이 적용되었는지 확인하세요.</p><p class="muted small">${esc(err.message)}</p></section>`;
+    }
+  );
+
+  function render() {
+    if (!loaded) return;
+    const S = computeStats(archives);
+    const o = S.overview;
+    if (!o.games) {
+      root.innerHTML = `<section class="data-wrap"><div class="data-head"><h1>📊 <span class="grad">롤체병동 데이터</span></h1></div>
+        <section class="card empty-card"><h2>아직 본선 기록이 없어요</h2>
+        <p>방을 만들 때 <b>🏆 본선</b>을 체크하거나, 진행자 패널에서 본선으로 바꾸면 경매가 끝날 때 결과가 여기에 쌓입니다.</p>
+        <p class="muted">연습으로 돌린 경매는 통계에 들어가지 않습니다.</p></section></section>`;
+      return;
+    }
+    const players = S.players.slice().sort((a, b) => {
+      const col = PLAYER_COLS.find((c) => c[0] === sortKey);
+      const va = col[2](a), vb = col[2](b);
+      if (typeof va === 'string') return sortDir * va.localeCompare(vb);
+      return sortDir * ((va ?? -Infinity) - (vb ?? -Infinity));
+    });
+
+    root.innerHTML = `
+    <section class="data-wrap">
+      <div class="data-head">
+        <h1>📊 <span class="grad">롤체병동 데이터</span></h1>
+        <p class="muted">본선 ${o.games}회 · 참가자 ${o.players}명 기준${o.decided < o.games ? ` · 우승 팀 입력 ${o.decided}회` : ''}</p>
+      </div>
+
+      <div class="kpis">
+        ${kpi('본선 경매', `${o.games}<small>회</small>`)}
+        ${kpi('총 거래 골드', fmt(o.totalGold))}
+        ${kpi('평균 낙찰가', fmt(o.avgPrice))}
+        ${kpi('역대 최고 낙찰', o.record ? fmt(o.record.price) : '—', o.record ? `${o.record.name} → ${o.record.team}` : '')}
+        ${kpi('1라운드 유찰률', pct(o.r1UnsoldRate))}
+        ${kpi('매물당 평균 입찰', fmt(o.bidsPerLot, 1), `막판 1초 입찰 ${o.snipeCount}회`)}
+      </div>
+
+      <div class="data-grid">
+        <section class="card span-2">
+          <div class="card-head"><h2>🧑 몸값 순위</h2><span class="muted small">열 제목을 누르면 정렬 · 0골드 = 랜덤 배분</span></div>
+          <div class="table-scroll"><table class="dtable sortable">
+            <thead><tr><th>#</th>${PLAYER_COLS.map(([k, t]) => `<th data-sort="${k}" class="${sortKey === k ? 'on' : ''}">${t}${sortKey === k ? (sortDir < 0 ? ' ▾' : ' ▴') : ''}</th>`).join('')}<th>추이</th><th>희망 라인</th></tr></thead>
+            <tbody>${players
+              .map(
+                (r, i) => `<tr>
+                <td class="muted">${i + 1}</td><td class="strong">${esc(r.name)}</td><td>${r.apps}</td>
+                <td class="num gold">${fmt(r.avg)}</td><td class="num">${fmt(r.max)}</td><td class="num">${fmt(r.min)}</td>
+                <td>${pct(r.r1UnsoldRate)}</td><td>${r.random || ''}</td><td>${fmt(r.avgBids, 1)}</td>
+                <td>${r.winRate == null ? '—' : `${pct(r.winRate)} <small class="muted">${r.wins}/${r.decided}</small>`}</td>
+                <td>${sparkline(r.hist)}</td><td class="muted small">${esc(r.lanes.join(' '))}</td></tr>`
+              )
+              .join('')}</tbody></table></div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>💰 역대 최고 낙찰 TOP 10</h2></div>
+          <ol class="rank-list">${S.topPrices
+            .map((t, i) => `<li><span class="rk ${i < 3 ? 'top' + (i + 1) : ''}">${i + 1}</span><b>${esc(t.name)}</b><span class="muted small">${esc(t.team)} · ${esc(t.captain)} · ${t.game + 1}회차</span><span class="num gold">${fmt(t.price)}</span></li>`)
+            .join('')}</ol>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>🏆 돈으로 우승을 살 수 있나?</h2></div>
+          ${
+            S.money.decided
+              ? `<div class="money">
+              <div class="big-stat">${pct(S.money.richestWonRate)}<small>골드를 가장 많이 쓴 팀이 우승한 비율 (${S.money.decided}경기)</small></div>
+              ${barChart(
+                [
+                  { l: '우승 팀', v: S.money.winnerAvgSpent },
+                  { l: '나머지 팀', v: S.money.loserAvgSpent },
+                ],
+                { label: (r) => r.l, value: (r) => r.v, suffix: 'G' }
+              )}
+              <p class="muted small">팀이 경매에서 쓴 골드 평균</p></div>`
+              : `<p class="muted">진행자가 경매 종료 후 <b>🏆 내전 우승 팀</b>을 입력하면 여기에 승률 분석이 나옵니다.</p>`
+          }
+        </section>
+
+        <section class="card span-2">
+          <div class="card-head"><h2>👑 팀장 리포트</h2></div>
+          <div class="table-scroll"><table class="dtable">
+            <thead><tr><th>팀장</th><th>출전</th><th>승률</th><th>평균 지출</th><th>평균 남긴 골드</th><th title="입찰에 참여한 매물에서 평균 몇 번 불렀나">매물당 입찰</th><th title="매물마다 첫 입찰을 건 비율">첫 입찰률</th><th title="입찰에 참여한 매물 중 실제로 가져간 비율">입찰 성공률</th><th>최고가 영입</th><th>0골드 영입</th></tr></thead>
+            <tbody>${S.captains
+              .map(
+                (c) => `<tr><td class="strong">${esc(c.name)}</td><td>${c.apps}</td>
+                <td>${c.winRate == null ? '—' : `${pct(c.winRate)} <small class="muted">${c.wins}/${c.decided}</small>`}</td>
+                <td class="num gold">${fmt(c.avgSpent)}</td><td class="num">${fmt(c.avgLeft)}</td><td>${fmt(c.bidsPerLot, 1)}</td>
+                <td>${pct(c.firstBidRate)}</td><td>${pct(c.bidWinRate)}</td>
+                <td>${c.top ? `${esc(c.top.name)} <span class="num gold">${fmt(c.top.price)}</span>` : '—'}</td><td>${c.randomGot || ''}</td></tr>`
+              )
+              .join('')}</tbody></table></div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>🔀 순서 효과</h2><span class="muted small">1라운드 셔플 위치별 평균 낙찰가</span></div>
+          ${barChart(S.order.thirds, { label: (r) => r.label, value: (r) => r.avg, note: (r) => `${r.n}건` })}
+          <details class="more"><summary>순번별 자세히</summary>
+            ${barChart(S.order.positions.filter((p) => p.n), { label: (r) => `${r.pos}번`, value: (r) => r.avg, note: (r) => `${r.n}건` })}
+          </details>
+          <p class="muted small">앞에 나오면 비싸게 팔리는지, 골드가 바닥나는 후반에 싸지는지 보여줍니다.</p>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>🗺 희망 라인별 시세</h2><span class="muted small">메모의 희망 라인 기준</span></div>
+          ${S.lanes.length ? barChart(S.lanes, { label: (r) => r.lane, value: (r) => r.avg, note: (r) => `${r.n}명` }) : '<p class="muted">메모에 희망 라인이 적힌 낙찰 기록이 아직 없습니다.</p>'}
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>⚔️ 입찰 전쟁 TOP 5</h2><span class="muted small">입찰이 가장 많이 오간 매물</span></div>
+          <ol class="rank-list">${S.wars
+            .map((w, i) => `<li><span class="rk">${i + 1}</span><b>${esc(w.name)}</b><span class="muted small">${w.teams}팀 경쟁 · ${w.game + 1}회차${w.status === 'sold' ? ` · ${esc(w.team)}` : ''}</span><span class="num">${w.bids}회 <small class="gold">${w.status === 'sold' ? fmt(w.price) : '유찰'}</small></span></li>`)
+            .join('') || '<li class="muted">기록 없음</li>'}</ol>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>⏱ 막판 스나이핑</h2><span class="muted small">마감 1초 안에 불러서 그대로 낙찰</span></div>
+          <ol class="rank-list">${S.snipes
+            .map((w, i) => `<li><span class="rk">${i + 1}</span><b>${esc(w.captain)}</b><span class="muted small">→ ${esc(w.name)} · ${w.game + 1}회차</span><span class="num">${(w.rem / 1000).toFixed(2)}초 전 <small class="gold">${fmt(w.amount)}</small></span></li>`)
+            .join('') || '<li class="muted">아직 없음</li>'}</ol>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>🤝 케미 (자주 엮인 조합)</h2><span class="muted small">2번 이상 같은 팀</span></div>
+          <ol class="rank-list">${S.pairs
+            .map((p, i) => `<li><span class="rk">${i + 1}</span><b>${esc(p.captain)}</b><span class="muted small">👑 + ${esc(p.player)}</span><span class="num">${p.n}회</span></li>`)
+            .join('') || '<li class="muted">아직 반복된 조합이 없습니다</li>'}</ol>
+        </section>
+
+        <section class="card span-2">
+          <div class="card-head"><h2>📅 회차 기록</h2><span class="muted small">우승 팀은 그 경매의 진행자 브라우저에서만 바꿀 수 있습니다</span></div>
+          <div class="table-scroll"><table class="dtable">
+            <thead><tr><th>회차</th><th>날짜</th><th>우승</th><th>총 거래</th><th>평균가</th><th>최고가 매물</th><th>1R 유찰</th><th>0골드</th><th>입찰 수</th><th>경매 시간</th><th></th></tr></thead>
+            <tbody>${S.games
+              .slice()
+              .reverse()
+              .map((g) => {
+                const mine = g.hostUid === uid;
+                const win = mine
+                  ? `<select data-winner="${esc(g.id)}"><option value="">미정</option>${g.teams
+                      .map((t) => `<option value="${t.i}" ${g.winner === t.i ? 'selected' : ''}>${esc(t.name)} (${esc(t.captain)})</option>`)
+                      .join('')}</select>`
+                  : g.winnerName
+                    ? `🏆 ${esc(g.winnerName)}`
+                    : '<span class="muted">미정</span>';
+                return `<tr><td class="strong">${g.no}회차</td><td>${date(g.endedAt)}</td><td>${win}</td>
+                  <td class="num">${fmt(g.total)}</td><td class="num">${fmt(g.avg)}</td>
+                  <td>${g.top ? `${esc(g.top.name)} <span class="num gold">${fmt(g.top.price)}</span>` : '—'}</td>
+                  <td>${g.unsold}</td><td>${g.random}</td><td>${g.bids}</td><td>${mins(g.dur)}</td>
+                  <td>${mine ? `<button class="btn sm ghost" data-del-archive="${esc(g.id)}" title="이 회차를 통계에서 뺍니다">빼기</button>` : ''}</td></tr>`;
+              })
+              .join('')}</tbody></table></div>
+        </section>
+      </div>
+    </section>`;
+  }
+
+  function kpi(label, value, sub = '') {
+    return `<div class="kpi card"><div class="kpi-label">${label}</div><div class="kpi-value">${value}</div>${sub ? `<div class="kpi-sub muted small">${esc(sub)}</div>` : ''}</div>`;
+  }
+
+  root.addEventListener('click', (e) => {
+    const th = e.target.closest('th[data-sort]');
+    if (th) {
+      const k = th.dataset.sort;
+      if (sortKey === k) sortDir = -sortDir;
+      else (sortKey = k), (sortDir = k === 'name' ? 1 : -1);
+      render();
+      return;
+    }
+    const del = e.target.closest('[data-del-archive]');
+    if (del && confirm('이 회차를 통계에서 뺄까요? (되돌릴 수 없습니다)')) {
+      fb.remove(fb.ref(db, 'archive/' + del.dataset.delArchive)).catch((err) => toast('실패: ' + err.message, 'error'));
+    }
+  });
+  root.addEventListener('change', (e) => {
+    const sel = e.target.closest('[data-winner]');
+    if (!sel) return;
+    const v = sel.value === '' ? null : Number(sel.value);
+    fb.set(fb.ref(db, `archive/${sel.dataset.winner}/winner`), v)
+      .then(() => toast(v === null ? '우승 팀을 미정으로 바꿨습니다' : '우승 팀을 저장했습니다'))
+      .catch((err) => toast('저장 실패: ' + err.message, 'error'));
+  });
+
+  return { render };
+}

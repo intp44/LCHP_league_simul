@@ -52,13 +52,14 @@ export function myRooms() {
  * 새 방 생성: meta(진행자 UID)와 방 만들기 비밀번호(createProof)를 함께 쓰고, 그다음 비밀 토큰과 초기 상태를 쓴다.
  * 비밀번호는 Firebase 콘솔의 config/createPassword 와 보안 규칙에서 비교한다 (사이트 코드에는 들어 있지 않음).
  */
-export async function createRoom({ db, uid }, password) {
+export async function createRoom({ db, uid }, password, official = false) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const roomId = randomId(6);
     try {
-      await fb.update(fb.ref(db, `rooms/${roomId}`), {
-        meta: { hostUid: uid, createdAt: fb.serverTimestamp() },
-        createProof: String(password || ''),
+      await fb.update(fb.ref(db), {
+        [`rooms/${roomId}/meta`]: { hostUid: uid, createdAt: fb.serverTimestamp() },
+        [`rooms/${roomId}/createProof`]: String(password || ''),
+        [`roomIndex/${roomId}`]: fb.serverTimestamp(),
       });
     } catch (e) {
       // 비밀번호가 틀렸거나(대부분) 드물게 방 ID 가 겹친 경우
@@ -73,12 +74,46 @@ export async function createRoom({ db, uid }, password) {
     for (let i = 0; i < TEAM_COUNT; i++) tokens[i] = randomToken(12);
     await fb.update(fb.ref(db, `rooms/${roomId}`), {
       'secrets/tokens': tokens,
-      state: { phase: 'setup', round: 1 },
+      state: { phase: 'setup', round: 1, official: !!official, game: 1 },
     });
     rememberRoom(roomId);
+    await cleanupOldRooms(db, roomId).catch((e) => console.warn('오래된 방 정리 실패', e));
     return roomId;
   }
   throw new Error('방 생성 실패');
+}
+
+/** 하루(ROOM_TTL_MS) 지난 방은 방 데이터를 지운다. 본선 결과는 archive 에 따로 남아 있어서 통계에는 영향 없음 */
+const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
+async function cleanupOldRooms(db, keepId) {
+  const idx = (await fb.get(fb.ref(db, 'roomIndex'))).val() || {};
+  const cutoff = fb.serverNow() - ROOM_TTL_MS - 60 * 1000; // 시계 오차 여유 1분
+  const old = Object.entries(idx).filter(([id, at]) => id !== keepId && typeof at === 'number' && at < cutoff);
+  for (const [id] of old) {
+    // 한 방씩 따로 지운다 (하나가 실패해도 나머지는 계속)
+    await fb
+      .update(fb.ref(db), { [`rooms/${id}`]: null, [`roomIndex/${id}`]: null })
+      .catch(() => fb.remove(fb.ref(db, `roomIndex/${id}`))) // 방이 이미 없으면 색인만 지움
+      .catch((e) => console.warn('삭제 실패', id, e));
+  }
+  return old.length;
+}
+
+/** 본선 결과 보관함에 넣을 요약 (통계 계산용, 방이 지워져도 남음) */
+export function buildArchive(S, roomId) {
+  const teams = [];
+  S.teams.forEach((t, i) => {
+    if (t.active === false) return;
+    const members = Object.entries(t.members || {})
+      .map(([pid, m]) => ({ pid, price: m.price || 0, round: m.round || 0, random: !!m.random, seq: m.seq || 0 }))
+      .sort((a, b) => a.seq - b.seq);
+    const spent = members.reduce((a, m) => a + m.price, 0);
+    teams.push({ i, name: t.name, captain: t.captain, startGold: typeof t.startGold === 'number' ? t.startGold : t.gold + spent, endGold: t.gold, members });
+  });
+  const players = {};
+  for (const [pid, p] of Object.entries(S.players || {})) players[pid] = { name: p.name, memo: p.memo || '' };
+  const lots = Object.values(S.lots || {}).map((l) => ({ ...l, bids: (l.bids && (Array.isArray(l.bids) ? l.bids : Object.values(l.bids))) || [] }));
+  return { v: 1, roomId, game: S.game || 1, teams, players, order1: S.orders.r1 || [], order2: S.orders.r2 || [], lots };
 }
 
 export async function initHost(ctx, slot) {
@@ -212,6 +247,10 @@ export async function initHost(ctx, slot) {
       return;
     }
     const now = fb.serverNow();
+    // 통계용 입찰 기록: 매물 시작 후 몇 ms 에, 마감까지 몇 ms 남기고 불렀는지
+    const bids = S.current.bids || [];
+    bids.push({ team, amount: req.amount, t: Math.max(0, req.ts - (S.current.startedAt || req.ts)), rem: Math.max(0, (S.current.deadline || req.ts) - req.ts) });
+    S.current.bids = bids;
     S.current.high = { team, amount: req.amount };
     S.current.deadline = now + BID_MS;
     S.current.duration = BID_MS;
@@ -240,7 +279,7 @@ export async function initHost(ctx, slot) {
     }
     S.cursor = i;
     const pid = order[i];
-    S.current = { pid, idx: i, high: null, deadline: now + FIRST_MS, duration: FIRST_MS, startedAt: now };
+    S.current = { pid, idx: i, high: null, bids: [], deadline: now + FIRST_MS, duration: FIRST_MS, startedAt: now };
     commit([[`${S.round}R ${i + 1}번 ${playerName(S, pid)} 경매 시작`, 'info']]);
   }
 
@@ -254,6 +293,10 @@ export async function initHost(ctx, slot) {
     const snap = snapshotOf(S, now);
     snap.current = { pid, idx: cur.idx, high: null, deadline: null, remainingMs: FIRST_MS, duration: FIRST_MS, startedAt: cur.startedAt };
     let label;
+    const lot = { pid, round: r, idx: cur.idx, of: (S.orders[key] || []).length, bids: cur.bids || [], dur: Math.max(0, now - (cur.startedAt || now)) };
+    if (cur.high) Object.assign(lot, { status: 'sold', team: cur.high.team, price: cur.high.amount });
+    else lot.status = 'unsold';
+    S.lots[`${key}_${pid}`] = lot;
     if (cur.high) {
       const { team, amount } = cur.high;
       const t = S.teams[team];
@@ -345,6 +388,10 @@ export async function initHost(ctx, slot) {
         cursor: -1,
         current: null,
         seq: 0,
+        official: S.official,
+        game: S.game || 1,
+        lots: {},
+        winner: null,
       });
       const act = teams.filter((t) => t.active);
       const goldLine = act.map((t) => `${t.name} ${t.gold ?? START_GOLD}`).join(' · ');
@@ -404,6 +451,10 @@ export async function initHost(ctx, slot) {
         current: null,
         seq: 0,
         lastEvent: { id: eventId(), type: 'restart' },
+        official: S.official,
+        game: (S.game || 1) + 1,
+        lots: {},
+        winner: null,
       });
       const act = teams.filter((t) => t.active);
       await commit(
@@ -506,6 +557,7 @@ export async function initHost(ctx, slot) {
       S.lastEvent = { id: eventId(), type: 'random' };
       logs.push(['경매 종료 — 모든 시드 공개', 'admin']);
       await commit(logs, historyEntry('랜덤 배분', snap));
+      await syncArchive();
     });
   }
 
@@ -515,7 +567,52 @@ export async function initHost(ctx, slot) {
       S.phase = 'done';
       S.current = null;
       await commit([['경매 종료 — 모든 시드 공개', 'admin']]);
+      await syncArchive();
     });
+  }
+
+  // ---------- 본선 / 결과 보관함 ----------
+  const archiveId = () => `${roomId}-${S.game || 1}`;
+  const AR = () => fb.ref(db, 'archive/' + archiveId());
+  /** 본선 + 종료 상태면 보관함에 저장(덮어쓰기), 아니면 이 판의 보관 기록을 지운다 */
+  async function syncArchive() {
+    const prev = (await fb.get(AR()).catch(() => null))?.val() || null;
+    if (S.phase === 'done' && S.official) {
+      await fb.set(AR(), {
+        ...buildArchive(S, roomId),
+        hostUid: uid,
+        createdAt: ctx.meta.createdAt || null,
+        endedAt: prev?.endedAt || fb.serverTimestamp(),
+        winner: typeof S.winner === 'number' ? S.winner : null,
+      });
+      toast('본선 결과를 통계에 저장했습니다');
+    } else if (prev) {
+      await fb.remove(AR());
+      toast('이 판의 결과를 통계에서 뺐습니다');
+    }
+  }
+  async function toggleOfficial(on) {
+    await withBusy(async () => {
+      S.official = !!on;
+      await commit([[on ? '본선으로 지정 (종료 시 통계에 기록)' : '연습으로 변경 (통계에 기록 안 함)', 'admin']]);
+      if (S.phase === 'done') await syncArchive();
+    });
+  }
+  async function setWinner(v) {
+    await withBusy(async () => {
+      S.winner = v === '' ? null : Number(v);
+      await commit([[S.winner === null ? '우승 팀 지정 취소' : `🏆 우승: ${teamName(S, S.winner)}`, 'admin']]);
+      if (S.official) await syncArchive();
+    });
+  }
+  async function deleteRoom() {
+    if (!confirm(`방 ${roomId}를 완전히 삭제할까요?\n\n로그·채팅·셔플 기록이 모두 사라지고, 팀장·관전자 링크도 더 이상 열리지 않습니다.\n(본선으로 저장된 결과는 통계에 그대로 남습니다)`)) return;
+    try {
+      await fb.update(fb.ref(db), { [`rooms/${roomId}`]: null, [`roomIndex/${roomId}`]: null });
+      location.href = './';
+    } catch (e) {
+      toast('삭제 실패: ' + e.message, 'error');
+    }
   }
 
   function adjustGold(team, delta, reason) {
@@ -541,6 +638,7 @@ export async function initHost(ctx, slot) {
       if (S.phase === 'bidding') S.paused = true;
       S.lastEvent = { id: eventId(), type: 'undo', text: h.label };
       await commit([[`되돌리기: ${h.label}`, 'undo']], { ['history/' + target.key]: null });
+      await syncArchive(); // 종료를 되돌렸으면 보관 기록도 뺀다
     });
   }
 
@@ -584,7 +682,13 @@ export async function initHost(ctx, slot) {
           <button class="btn" type="submit">적용</button>
         </form>
       </details>
+      <details class="hp-sec">
+        <summary>방 관리</summary>
+        <p class="muted small">방 데이터는 만든 지 하루가 지나면 다음에 새 방을 만들 때 자동으로 지워집니다. 본선 결과는 통계에 따로 남습니다.</p>
+        <button class="btn danger" id="hpDelete" type="button">🗑 이 방 지금 삭제</button>
+      </details>
     </section>`;
+  slotBottom.querySelector('#hpDelete').addEventListener('click', () => deleteRoom());
 
   const $ = (sel) => slot.querySelector(sel) || slotBottom.querySelector(sel);
 
@@ -600,7 +704,7 @@ export async function initHost(ctx, slot) {
   let ctrlSig = '';
   function renderControls(force = false) {
     const u1 = S.phase === 'roundEnd' ? unsoldOf(S, S.round).length : 0;
-    const sig = [S.phase, S.paused, S.round, u1, lastHistory?.key, busy].join('|');
+    const sig = [S.phase, S.paused, S.round, u1, lastHistory?.key, busy, S.official, S.winner, S.game].join('|');
     if (!force && sig === ctrlSig) return;
     ctrlSig = sig;
     const b = [];
@@ -632,8 +736,15 @@ export async function initHost(ctx, slot) {
         break;
       case 'done':
         b.push(`<p class="good">경매가 종료되었습니다. 모든 시드가 공개되었습니다.</p>`);
+        b.push(`<label class="winner-pick">🏆 내전 우승 팀
+          <select data-winner ${dis}>
+            <option value="">미정</option>
+            ${activeTeamIdx(S).map((i) => `<option value="${i}" ${S.winner === i ? 'selected' : ''}>${esc(teamName(S, i))} (${esc(S.teams[i].captain)})</option>`).join('')}
+          </select></label>`);
         break;
     }
+    b.push(`<label class="chk official-toggle ${S.official ? 'on' : ''}" title="본선으로 지정하면 경매가 끝날 때 결과가 데이터 탭 통계에 저장됩니다">
+      <input type="checkbox" data-official ${S.official ? 'checked' : ''} ${dis} /> 🏆 본선 <span class="muted small">${S.official ? '(종료 시 통계에 기록)' : '(연습 · 기록 안 함)'}</span></label>`);
     if (S.phase !== 'setup' && !(S.phase === 'ready' && S.round === 1 && !S.seq) && !(S.phase === 'bidding' && !S.paused)) {
       b.push(`<button class="btn ghost restart" data-act="restart" ${dis} title="팀장·골드·명단은 그대로, 셔플만 새로">🔁 같은 명단으로 다시 경매</button>`);
     }
@@ -646,6 +757,17 @@ export async function initHost(ctx, slot) {
     $('#hpGoldSec').classList.toggle('hidden', S.phase === 'setup');
     renderSetup();
   }
+  $('#hpControls').addEventListener('change', (e) => {
+    if (!active) return;
+    if (e.target.matches('[data-official]')) {
+      const on = e.target.checked;
+      if (!on && S.phase === 'done' && !confirm('연습으로 바꾸면 이 판의 결과가 통계에서 빠집니다. 바꿀까요?')) {
+        e.target.checked = true;
+        return;
+      }
+      toggleOfficial(on);
+    } else if (e.target.matches('[data-winner]')) setWinner(e.target.value);
+  });
   $('#hpControls').addEventListener('click', (e) => {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (!act || !active) return;

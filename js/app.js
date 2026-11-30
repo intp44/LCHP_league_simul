@@ -11,6 +11,7 @@ import { createVerify } from './verify.js';
 import { createChat } from './chat.js';
 import { createRoom, initHost, myRooms } from './host.js';
 import { initCaptain } from './captain.js';
+import { createStats } from './stats.js';
 
 const params = new URLSearchParams(location.search);
 const roomId = params.get('room');
@@ -47,6 +48,7 @@ async function main_() {
     return;
   }
 
+  setupTabs(session);
   if (!roomId) return renderLanding(session);
   if (!/^[A-Za-z0-9]{4,12}$/.test(roomId)) return fatal('<h2>잘못된 방 코드</h2>');
 
@@ -118,6 +120,27 @@ async function main_() {
   else if (role === 'captain') await initCaptain(ctx, slot, params);
 }
 
+// 상단 탭: 경매(기본) / 데이터(#data). 경매방 연결은 탭을 바꿔도 계속 유지된다.
+function setupTabs(session) {
+  const dataView = document.getElementById('dataView');
+  let stats = null;
+  const apply = () => {
+    const isData = location.hash === '#data';
+    main.classList.toggle('hidden', isData);
+    dataView.classList.toggle('hidden', !isData);
+    document.querySelectorAll('#topTabs a').forEach((a) => a.classList.toggle('on', (a.dataset.tab === 'data') === isData));
+    document.body.classList.toggle('on-data', isData);
+    if (isData && !stats) stats = createStats(session, dataView);
+  };
+  document.querySelector('#topTabs a[data-tab="auction"]').addEventListener('click', (e) => {
+    e.preventDefault();
+    history.replaceState(null, '', location.pathname + location.search);
+    apply();
+  });
+  window.addEventListener('hashchange', apply);
+  apply();
+}
+
 function renderLanding(session) {
   main.innerHTML = document.getElementById('tpl-landing').innerHTML;
   const keep = isolated ? '&iso=1' : '';
@@ -138,7 +161,7 @@ function renderLanding(session) {
     e.target.disabled = true;
     e.target.textContent = '방 만드는 중…';
     try {
-      const id = await createRoom(session, pw);
+      const id = await createRoom(session, pw, document.getElementById('createOfficial').checked);
       try {
         if (pwSave.checked) localStorage.setItem(PW_KEY, pw);
         else localStorage.removeItem(PW_KEY);
