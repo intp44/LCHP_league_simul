@@ -453,3 +453,5 @@ body.on-data #roomInfo, body.on-data #presence { opacity: 0.5; }
 .spark.down circle { fill: #cbd5e1; }
 @media (max-width: 1100px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .data-grid { grid-template-columns: 1fr; } }
 @media (max-width: 600px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .kpi-value { font-size: 1.3rem; } .top-tabs a { padding: 4px 9px; } }
+.tag-manual { display: inline-block; font-size: 0.7rem; padding: 1px 6px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+.rank-list li.muted { display: block; text-align: center; padding: 14px 0; }

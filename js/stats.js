@@ -161,10 +161,14 @@ export function createStats(session, root) {
 
         <section class="card">
           <div class="card-head"><h2>🔀 순서 효과</h2><span class="muted small">1라운드 셔플 위치별 평균 낙찰가</span></div>
-          ${barChart(S.order.thirds, { label: (r) => r.label, value: (r) => r.avg, note: (r) => `${r.n}건` })}
+          ${
+            S.order.thirds.some((t) => t.n)
+              ? `${barChart(S.order.thirds, { label: (r) => r.label, value: (r) => r.avg, note: (r) => `${r.n}건` })}
           <details class="more"><summary>순번별 자세히</summary>
             ${barChart(S.order.positions.filter((p) => p.n), { label: (r) => `${r.pos}번`, value: (r) => r.avg, note: (r) => `${r.n}건` })}
-          </details>
+          </details>`
+              : '<p class="muted">셔플 순서가 기록된 본선 경매가 쌓이면 표시됩니다. (사진으로 넣은 판은 순서 정보가 없어요)</p>'
+          }
           <p class="muted small">앞에 나오면 비싸게 팔리는지, 골드가 바닥나는 후반에 싸지는지 보여줍니다.</p>
         </section>
 
@@ -210,10 +214,10 @@ export function createStats(session, root) {
                   : g.winnerName
                     ? `🏆 ${esc(g.winnerName)}`
                     : '<span class="muted">미정</span>';
-                return `<tr><td class="strong">${g.no}회차</td><td>${date(g.endedAt)}</td><td>${win}</td>
+                return `<tr><td class="strong">${g.no}회차</td><td>${g.manual ? `${g.endedAt ? date(g.endedAt) : ''} <span class="tag-manual" title="사진으로 옮겨 넣은 기록: 입찰 과정·셔플 순서·유찰 정보 없음">사진 기록</span>` : date(g.endedAt)}</td><td>${win}</td>
                   <td class="num">${fmt(g.total)}</td><td class="num">${fmt(g.avg)}</td>
                   <td>${g.top ? `${esc(g.top.name)} <span class="num gold">${fmt(g.top.price)}</span>` : '—'}</td>
-                  <td>${g.unsold}</td><td>${g.random}</td><td>${g.bids}</td><td>${mins(g.dur)}</td>
+                  <td>${g.manual ? '—' : g.unsold}</td><td>${g.random}</td><td>${g.manual ? '—' : g.bids}</td><td>${g.manual ? '—' : mins(g.dur)}</td>
                   <td>${mine ? `<button class="btn sm ghost" data-del-archive="${esc(g.id)}" title="이 회차를 통계에서 뺍니다">빼기</button>` : ''}</td></tr>`;
               })
               .join('')}</tbody></table></div>

@@ -165,6 +165,7 @@ export function computeStats(archives) {
       roomId: g.roomId,
       hostUid: g.hostUid,
       endedAt: g.endedAt,
+      manual: !!g.manual, // 사진으로 옮겨 넣은 판 (입찰 과정·순서 정보 없음)
       teams: g.teams.map((t, k) => ({ i: t.i, name: t.name, captain: t.captain, spent: teamSpent[k] })),
       total: sum(soldPrices),
       avg: avg(soldPrices),

@@ -1,0 +1,450 @@
+{
+ "MANUAL1-1": {
+  "v": 1,
+  "roomId": "MANUAL1",
+  "game": 1,
+  "manual": true,
+  "hostUid": "manual",
+  "teams": [
+   {
+    "i": 0,
+    "name": "자고일어났더니 팀장",
+    "captain": "하연",
+    "startGold": 1000,
+    "endGold": 90,
+    "members": [
+     {
+      "pid": "p00",
+      "price": 310,
+      "round": 1,
+      "random": false,
+      "seq": 1
+     },
+     {
+      "pid": "p01",
+      "price": 460,
+      "round": 1,
+      "random": false,
+      "seq": 2
+     },
+     {
+      "pid": "p02",
+      "price": 10,
+      "round": 1,
+      "random": false,
+      "seq": 3
+     },
+     {
+      "pid": "p03",
+      "price": 130,
+      "round": 1,
+      "random": false,
+      "seq": 4
+     }
+    ]
+   },
+   {
+    "i": 1,
+    "name": "패배안해 탑고정",
+    "captain": "패배안해",
+    "startGold": 1100,
+    "endGold": 20,
+    "members": [
+     {
+      "pid": "p04",
+      "price": 460,
+      "round": 1,
+      "random": false,
+      "seq": 5
+     },
+     {
+      "pid": "p05",
+      "price": 170,
+      "round": 1,
+      "random": false,
+      "seq": 6
+     },
+     {
+      "pid": "p06",
+      "price": 230,
+      "round": 1,
+      "random": false,
+      "seq": 7
+     },
+     {
+      "pid": "p07",
+      "price": 220,
+      "round": 1,
+      "random": false,
+      "seq": 8
+     }
+    ]
+   },
+   {
+    "i": 2,
+    "name": "암방핑과 수컷들",
+    "captain": "순방핑",
+    "startGold": 1150,
+    "endGold": 120,
+    "members": [
+     {
+      "pid": "p08",
+      "price": 270,
+      "round": 1,
+      "random": false,
+      "seq": 9
+     },
+     {
+      "pid": "p09",
+      "price": 290,
+      "round": 1,
+      "random": false,
+      "seq": 10
+     },
+     {
+      "pid": "p10",
+      "price": 470,
+      "round": 1,
+      "random": false,
+      "seq": 11
+     },
+     {
+      "pid": "p11",
+      "price": 0,
+      "round": 3,
+      "random": true,
+      "seq": 12
+     }
+    ]
+   },
+   {
+    "i": 3,
+    "name": "렁키즈",
+    "captain": "칼날보리",
+    "startGold": 1200,
+    "endGold": 0,
+    "members": [
+     {
+      "pid": "p12",
+      "price": 220,
+      "round": 1,
+      "random": false,
+      "seq": 13
+     },
+     {
+      "pid": "p13",
+      "price": 520,
+      "round": 1,
+      "random": false,
+      "seq": 14
+     },
+     {
+      "pid": "p14",
+      "price": 240,
+      "round": 1,
+      "random": false,
+      "seq": 15
+     },
+     {
+      "pid": "p15",
+      "price": 220,
+      "round": 1,
+      "random": false,
+      "seq": 16
+     }
+    ]
+   }
+  ],
+  "players": {
+   "p00": {
+    "name": "벡스",
+    "memo": "미드 서폿"
+   },
+   "p01": {
+    "name": "투투",
+    "memo": "정글 탑"
+   },
+   "p02": {
+    "name": "원챔",
+    "memo": "미드원딜 ,비원딜가능"
+   },
+   "p03": {
+    "name": "이슬",
+    "memo": "서폿 미드"
+   },
+   "p04": {
+    "name": "동해궁극의검",
+    "memo": "전라인"
+   },
+   "p05": {
+    "name": "하늘보리",
+    "memo": "탑정글원딜"
+   },
+   "p06": {
+    "name": "데비존스",
+    "memo": "정글 탑 미드"
+   },
+   "p07": {
+    "name": "스구",
+    "memo": "미드서폿원딜"
+   },
+   "p08": {
+    "name": "폼폼",
+    "memo": "탑 서폿"
+   },
+   "p09": {
+    "name": "도달",
+    "memo": "탑제외"
+   },
+   "p10": {
+    "name": "현빈",
+    "memo": "전라인"
+   },
+   "p11": {
+    "name": "민",
+    "memo": "정글빼고다"
+   },
+   "p12": {
+    "name": "빡꾸",
+    "memo": "서폿 / 탱폿가능."
+   },
+   "p13": {
+    "name": "외도",
+    "memo": "전라인"
+   },
+   "p14": {
+    "name": "1가지소원",
+    "memo": "전라인"
+   },
+   "p15": {
+    "name": "묵",
+    "memo": "설거지당번제외,백전노장"
+   }
+  },
+  "winner": 3
+ },
+ "MANUAL2-1": {
+  "v": 1,
+  "roomId": "MANUAL2",
+  "game": 1,
+  "manual": true,
+  "hostUid": "manual",
+  "teams": [
+   {
+    "i": 0,
+    "name": "탑밖에 못가는 주장",
+    "captain": "패배안해",
+    "startGold": 1000,
+    "endGold": 120,
+    "members": [
+     {
+      "pid": "p00",
+      "price": 260,
+      "round": 1,
+      "random": false,
+      "seq": 1
+     },
+     {
+      "pid": "p01",
+      "price": 20,
+      "round": 1,
+      "random": false,
+      "seq": 2
+     },
+     {
+      "pid": "p02",
+      "price": 130,
+      "round": 1,
+      "random": false,
+      "seq": 3
+     },
+     {
+      "pid": "p03",
+      "price": 470,
+      "round": 1,
+      "random": false,
+      "seq": 4
+     }
+    ]
+   },
+   {
+    "i": 1,
+    "name": "시진핑",
+    "captain": "순방핑",
+    "startGold": 1000,
+    "endGold": 150,
+    "members": [
+     {
+      "pid": "p04",
+      "price": 230,
+      "round": 1,
+      "random": false,
+      "seq": 5
+     },
+     {
+      "pid": "p05",
+      "price": 10,
+      "round": 1,
+      "random": false,
+      "seq": 6
+     },
+     {
+      "pid": "p06",
+      "price": 470,
+      "round": 1,
+      "random": false,
+      "seq": 7
+     },
+     {
+      "pid": "p07",
+      "price": 140,
+      "round": 1,
+      "random": false,
+      "seq": 8
+     }
+    ]
+   },
+   {
+    "i": 2,
+    "name": "씹렁키즈",
+    "captain": "칼날보리",
+    "startGold": 1000,
+    "endGold": 0,
+    "members": [
+     {
+      "pid": "p08",
+      "price": 400,
+      "round": 1,
+      "random": false,
+      "seq": 9
+     },
+     {
+      "pid": "p09",
+      "price": 270,
+      "round": 1,
+      "random": false,
+      "seq": 10
+     },
+     {
+      "pid": "p10",
+      "price": 10,
+      "round": 1,
+      "random": false,
+      "seq": 11
+     },
+     {
+      "pid": "p11",
+      "price": 320,
+      "round": 1,
+      "random": false,
+      "seq": 12
+     }
+    ]
+   },
+   {
+    "i": 3,
+    "name": "아노히토",
+    "captain": "원챔",
+    "startGold": 1000,
+    "endGold": 130,
+    "members": [
+     {
+      "pid": "p12",
+      "price": 260,
+      "round": 1,
+      "random": false,
+      "seq": 13
+     },
+     {
+      "pid": "p13",
+      "price": 270,
+      "round": 1,
+      "random": false,
+      "seq": 14
+     },
+     {
+      "pid": "p14",
+      "price": 330,
+      "round": 1,
+      "random": false,
+      "seq": 15
+     },
+     {
+      "pid": "p15",
+      "price": 10,
+      "round": 1,
+      "random": false,
+      "seq": 16
+     }
+    ]
+   }
+  ],
+  "players": {
+   "p00": {
+    "name": "묵",
+    "memo": "청소도구함 제외, 오늘"
+   },
+   "p01": {
+    "name": "지효",
+    "memo": "서폿"
+   },
+   "p02": {
+    "name": "하늘보리",
+    "memo": "탑 정글 원딜"
+   },
+   "p03": {
+    "name": "현빈",
+    "memo": "전라인"
+   },
+   "p04": {
+    "name": "스구",
+    "memo": "미드원딜"
+   },
+   "p05": {
+    "name": "데비존스",
+    "memo": "정글 탑 미드"
+   },
+   "p06": {
+    "name": "외도",
+    "memo": "전라인,통새우 와퍼를"
+   },
+   "p07": {
+    "name": "하연",
+    "memo": "서폿제외/증명하겠습니다"
+   },
+   "p08": {
+    "name": "동해궁극의검",
+    "memo": "전라인"
+   },
+   "p09": {
+    "name": "한결",
+    "memo": "서폿미드원딜"
+   },
+   "p10": {
+    "name": "율무차",
+    "memo": "미드 원딜"
+   },
+   "p11": {
+    "name": "T1 와쏘배쏘",
+    "memo": "원딜 정글 탑"
+   },
+   "p12": {
+    "name": "슈크램",
+    "memo": "정글빼고"
+   },
+   "p13": {
+    "name": "1가지소원",
+    "memo": "전라인"
+   },
+   "p14": {
+    "name": "도달",
+    "memo": "탑빼고"
+   },
+   "p15": {
+    "name": "이슬",
+    "memo": "서폿 미드"
+   }
+  },
+  "winner": 1
+ }
+}
