@@ -13,7 +13,8 @@ import {
   playerMemo,
   currentHigh,
 } from './model.js';
-import { serverNow } from './firebase.js';
+import { serverNow, onValue, ref } from './firebase.js';
+import { computeStats } from './stats-calc.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -43,6 +44,47 @@ export function createView(ctx) {
   let lastEventId; // 첫 로드 시 효과를 재생하지 않기 위함
   let lastHighKey = '';
 
+  // ---------- 역대 본선 기록 (데이터 탭과 같은 보관함) ----------
+  let histP = new Map(); // 참가자 이름 → 통계
+  let histC = new Map(); // 팀장 이름 → 통계
+  let histLoaded = false;
+  onValue(
+    ref(ctx.db, 'archive'),
+    (snap) => {
+      const st = computeStats(snap.val() || {});
+      histP = new Map(st.players.map((p) => [p.name, p]));
+      histC = new Map(st.captains.map((c) => [c.name, c]));
+      histLoaded = true;
+      if (ctx.state) {
+        renderStage(ctx.state);
+        renderTeams(ctx.state);
+      }
+    },
+    () => {} // 규칙 미적용 등으로 못 읽으면 조용히 생략
+  );
+  const pct = (r) => `${Math.round(r * 100)}%`;
+  function playerHistHtml(name) {
+    if (!histLoaded) return '';
+    const h = histP.get(String(name || '').trim());
+    if (!h || (!h.sold && !h.decided)) return `<span class="hist-chip new">✨ 첫 출전</span>`;
+    const last = h.hist.filter((x) => !x.random).slice(-1)[0];
+    const chips = [`<span class="hist-chip">본선 ${h.apps}회</span>`];
+    if (h.avg != null) chips.push(`<span class="hist-chip">평균 <b>${Math.round(h.avg)}</b></span>`);
+    if (h.max != null) chips.push(`<span class="hist-chip">최고 <b>${h.max}</b></span>`);
+    if (last) chips.push(`<span class="hist-chip">지난번 <b>${last.price}</b></span>`);
+    if (h.winRate != null) chips.push(`<span class="hist-chip">승률 <b>${pct(h.winRate)}</b> <small>${h.wins}/${h.decided}</small></span>`);
+    if (h.r1UnsoldRate != null && h.r1UnsoldRate > 0) chips.push(`<span class="hist-chip">1R 유찰 <b>${pct(h.r1UnsoldRate)}</b></span>`);
+    if (h.avgBids != null) chips.push(`<span class="hist-chip">경쟁도 <b>${h.avgBids.toFixed(1)}</b></span>`);
+    return chips.join('');
+  }
+  function captainHistText(name) {
+    if (!histLoaded || !name) return '';
+    const c = histC.get(String(name).trim());
+    if (!c) return '첫 부임';
+    if (c.winRate == null) return `부임 ${c.apps}회`;
+    return `승률 ${pct(c.winRate)}`;
+  }
+
   // ---------- 무대 ----------
   function renderStage(S) {
     $('stPhase').textContent = phaseLabel(S);
@@ -56,11 +98,18 @@ export function createView(ctx) {
     if (c && S.phase === 'bidding') {
       $('stName').textContent = `${c.idx + 1}. ${playerName(S, c.pid)}`;
       $('stMemo').textContent = playerMemo(S, c.pid);
+      $('stHist').innerHTML = playerHistHtml(playerName(S, c.pid));
+      const avgP = histP.get(String(playerName(S, c.pid)).trim())?.avg;
       if (c.high) {
         const t = c.high.team;
+        const diff = avgP != null ? Math.round(c.high.amount - avgP) : null;
+        const cmp =
+          diff == null
+            ? ''
+            : `<div class="vs-avg ${diff > 0 ? 'up' : diff < 0 ? 'down' : ''}">${diff === 0 ? '평균가와 같음' : `평균보다 ${diff > 0 ? '+' : '−'}${Math.abs(diff)}`}</div>`;
         $('stBid').innerHTML = `<div class="st-label">최고 입찰</div>
           <div class="bid-line"><span class="team-chip" style="--tc:${TEAM_COLORS[t]}">${esc(teamName(S, t))}</span>
-          <span class="amt">${c.high.amount}</span><span class="unit">골드</span></div>`;
+          <span class="amt">${c.high.amount}</span><span class="unit">골드</span></div>${cmp}`;
       } else {
         $('stBid').innerHTML = `<div class="st-label">최고 입찰</div><div class="bid-line none">아직 입찰 없음</div>`;
       }
@@ -82,6 +131,7 @@ export function createView(ctx) {
         done: '경매 종료! 아래 검증 패널에서 셔플을 확인할 수 있어요',
       }[S.phase];
       $('stName').textContent = S.phase === 'done' ? '🏆 경매 종료' : '—';
+      $('stHist').innerHTML = '';
       $('stMemo').textContent = msg || '';
       $('stBid').innerHTML = '';
     }
@@ -153,7 +203,7 @@ export function createView(ctx) {
             <span class="tc-name">${esc(t.name)}</span>
             <span class="dot ${online ? 'on' : ''}" title="${online ? '팀장 온라인' : '팀장 오프라인'}"></span>
           </div>
-          <div class="tc-cap">👑 ${esc(t.captain || '팀장')}</div>
+          <div class="tc-cap">👑 ${esc(t.captain || '팀장')}${t.captain && captainHistText(t.captain) ? ` <span class="cap-hist">· ${esc(captainHistText(t.captain))}</span>` : ''}</div>
           <div class="tc-gold">${goldHtml}</div>
           <ul class="tc-members">${rows}${empties}</ul>
           <div class="tc-foot">${setup ? (off ? '제외 예정' : '&nbsp;') : left <= 0 ? '정원 완료' : `남은 자리 ${left} / ${teamCap(t)}`}</div>
