@@ -58,7 +58,9 @@ export function createStats(session, root) {
   let loaded = false;
 
   root.innerHTML = `<div class="center-msg">통계 불러오는 중…</div>`;
-  fb.onValue(
+  let retried = false;
+  const sub = () =>
+    fb.onValue(
     fb.ref(db, 'archive'),
     (snap) => {
       archives = snap.val() || {};
@@ -66,16 +68,23 @@ export function createStats(session, root) {
       render();
     },
     (err) => {
+      // 로그인 직후 잠깐 권한 오류가 나는 경우가 있어서 한 번 더 시도
+      if (!retried) {
+        retried = true;
+        setTimeout(sub, 1500);
+        return;
+      }
       root.innerHTML = `<section class="card error-card"><h2>통계를 읽을 수 없습니다</h2><p>Firebase 보안 규칙에 <code>archive</code> 항목이 적용되었는지 확인하세요.</p><p class="muted small">${esc(err.message)}</p></section>`;
     }
   );
+  sub();
 
   function render() {
     if (!loaded) return;
     const S = computeStats(archives);
     const o = S.overview;
     if (!o.games) {
-      root.innerHTML = `<section class="data-wrap"><div class="data-head"><h1>📊 <span class="grad">롤체병동 데이터</span></h1></div>
+      root.innerHTML = `<section class="data-wrap"><div class="data-head"><h1>📊 <span class="grad">경매 데이터</span></h1></div>
         <section class="card empty-card"><h2>아직 본선 기록이 없어요</h2>
         <p>방을 만들 때 <b>🏆 본선</b>을 체크하거나, 진행자 패널에서 본선으로 바꾸면 경매가 끝날 때 결과가 여기에 쌓입니다.</p>
         <p class="muted">연습으로 돌린 경매는 통계에 들어가지 않습니다.</p></section></section>`;
@@ -91,7 +100,7 @@ export function createStats(session, root) {
     root.innerHTML = `
     <section class="data-wrap">
       <div class="data-head">
-        <h1>📊 <span class="grad">롤체병동 데이터</span></h1>
+        <h1>📊 <span class="grad">경매 데이터</span></h1>
         <p class="muted">본선 ${o.games}회 · 참가자 ${o.players}명 기준${o.decided < o.games ? ` · 우승 팀 입력 ${o.decided}회` : ''}</p>
       </div>
 
@@ -164,7 +173,7 @@ export function createStats(session, root) {
             <thead><tr><th>#</th><th>팀장</th><th>출전</th><th>우승률</th><th title="경기 결과를 입력한 판 기준 (부전승 제외)">경기 승률</th><th>평균 지출</th><th>평균 남긴 골드</th><th title="입찰에 참여한 매물에서 평균 몇 번 불렀나">매물당 입찰</th><th title="매물마다 첫 입찰을 건 비율">첫 입찰률</th><th title="입찰에 참여한 매물 중 실제로 가져간 비율">입찰 성공률</th><th>최고가 영입</th><th>0골드 영입</th></tr></thead>
             <tbody>${S.captains
               .map(
-                (c, i) => `<tr><td><span class="rk-badge ${i < 3 && c.winRate != null ? 'top' + (i + 1) : ''}">${i < 3 && c.winRate != null ? ['🥇', '🥈', '🥉'][i] : i + 1}</span></td><td class="strong">${esc(c.name)}</td><td>${c.apps}</td>
+                (c, i) => `<tr><td><span class="rk-badge ${i < 3 && c.wins > 0 ? 'top' + (i + 1) : ''}">${i < 3 && c.wins > 0 ? ['🥇', '🥈', '🥉'][i] : i + 1}</span></td><td class="strong">${esc(c.name)}</td><td>${c.apps}</td>
                 <td>${c.winRate == null ? '—' : `${pct(c.winRate)} <small class="muted">${c.wins}/${c.decided}</small>`}</td>
                 <td>${c.matchRate == null ? '—' : `${pct(c.matchRate)} <small class="muted">${c.mw}승 ${c.ml}패${c.finals ? ` · 결승 ${c.finals}` : ''}</small>`}</td>
                 <td class="num gold">${fmt(c.avgSpent)}</td><td class="num">${fmt(c.avgLeft)}</td><td>${fmt(c.bidsPerLot, 1)}</td>

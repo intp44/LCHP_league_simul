@@ -12,6 +12,7 @@ import { createChat } from './chat.js';
 import { createRoom, initHost, myRooms } from './host.js';
 import { initCaptain } from './captain.js';
 import { createStats } from './stats.js';
+import { createPeople } from './people.js';
 import { createNews } from './news.js';
 
 const params = new URLSearchParams(location.search);
@@ -123,15 +124,16 @@ async function main_() {
 
 // 상단 탭: 경매(기본) / 데이터(#data) / 뉴스(#news). 경매방 연결은 탭을 바꿔도 계속 유지된다.
 function setupTabs(session) {
-  const views = { data: document.getElementById('dataView'), news: document.getElementById('newsView') };
+  const views = { data: document.getElementById('dataView'), people: document.getElementById('peopleView'), news: document.getElementById('newsView') };
   const made = {};
   const apply = () => {
-    const tab = location.hash === '#data' ? 'data' : location.hash === '#news' ? 'news' : 'auction';
+    const tab = { '#data': 'data', '#people': 'people', '#news': 'news' }[location.hash] || 'auction';
     main.classList.toggle('hidden', tab !== 'auction');
     for (const [k, el] of Object.entries(views)) el.classList.toggle('hidden', tab !== k);
     document.querySelectorAll('#topTabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
     document.body.classList.toggle('on-data', tab !== 'auction');
     if (tab === 'data' && !made.data) made.data = createStats(session, views.data);
+    if (tab === 'people' && !made.people) made.people = createPeople(session, views.people);
     if (tab === 'news' && !made.news) made.news = createNews(session, views.news);
   };
   document.querySelector('#topTabs a[data-tab="auction"]').addEventListener('click', (e) => {
