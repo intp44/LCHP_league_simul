@@ -51,7 +51,7 @@ export function computeStats(archives) {
 
   const P = (name) => {
     const k = nameKey(name);
-    if (!players.has(k)) players.set(k, { name: k, apps: 0, prices: [], random: 0, r1Lots: 0, r1Unsold: 0, bids: [], teamsBidding: [], hist: [], wins: 0, decided: 0, lanes: new Set() });
+    if (!players.has(k)) players.set(k, { name: k, apps: 0, idx: [], prices: [], random: 0, r1Lots: 0, r1Unsold: 0, bids: [], teamsBidding: [], hist: [], wins: 0, decided: 0, lanes: new Set() });
     return players.get(k);
   };
   const C = (name) => {
@@ -66,8 +66,14 @@ export function computeStats(archives) {
     const winner = typeof g.winner === 'number' ? g.winner : null;
     const capOf = (ti) => byIndex.get(ti)?.captain || '';
 
-    // 참가자 기본 정보
+    // 상대 몸값 지수의 기준: 그 판에 풀린 시작 골드 ÷ 참가 인원 (= 1인당 평균 골드 → 지수 100)
+    const noslot = new Set(arr(g.noslot));
+    const playing = Object.keys(g.players || {}).filter((pid) => !noslot.has(pid));
+    const perCap = g.teams.reduce((a, t) => a + (t.startGold || 0), 0) / Math.max(1, playing.length);
+
+    // 참가자 기본 정보 ('자리 없음'으로 빠진 사람은 출전으로 안 셈)
     for (const [pid, p] of Object.entries(g.players || {})) {
+      if (noslot.has(pid)) continue;
       const s = P(p.name);
       s.apps++;
       parseLanes(p.memo).forEach((l) => s.lanes.add(l));
@@ -105,6 +111,7 @@ export function computeStats(archives) {
           s.hist.push({ g: gi, price: m.price, random: true });
         } else {
           s.prices.push(m.price);
+          if (perCap > 0) s.idx.push((m.price / perCap) * 100);
           s.hist.push({ g: gi, price: m.price });
           allSold.push({ name: s.name, price: m.price, captain: t.captain, team: t.name, game: gi });
           if (!c.top || m.price > c.top.price) c.top = { name: s.name, price: m.price };
@@ -191,6 +198,8 @@ export function computeStats(archives) {
       apps: s.apps,
       sold: s.prices.length,
       avg: avg(s.prices),
+      idxAvg: avg(s.idx), // 상대 몸값 지수 평균 (100 = 그 판 1인당 평균 골드)
+      idxN: s.idx.length,
       max: s.prices.length ? Math.max(...s.prices) : null,
       min: s.prices.length ? Math.min(...s.prices) : null,
       random: s.random,
@@ -282,4 +291,32 @@ export function computeStats(archives) {
       loserAvgSpent: avg(loserSpent),
     },
   };
+}
+
+/**
+ * 추천 시작 골드: 팀장도 팀원 한 명으로 보고, 팀장 몸값이 비쌀수록 골드를 덜 준다.
+ * - 팀장 몸값 = 상대 몸값 지수(기록이 적을수록 100 쪽으로 당김) × 1인당 평균 골드
+ * - 네 팀(참가 팀) 평균과의 차이의 절반만큼 더하거나 뺀다 (절반 보정)
+ * captains: [{ i, name }], playerRows: computeStats().players, playerCount: 경매 참가 인원
+ */
+export function recommendGold(captains, playerRows, playerCount, { base = 1000, step = 10, strength = 0.5 } = {}) {
+  if (!captains.length) return [];
+  const byName = new Map((playerRows || []).map((p) => [p.name, p]));
+  const perCap = (base * captains.length) / Math.max(1, playerCount || captains.length * 4);
+  const rows = captains.map((c) => {
+    const h = byName.get(String(c.name || '').trim());
+    const n = h?.idxN || 0;
+    const raw = n ? h.idxAvg : null;
+    const shrunk = n ? (n * raw + 100) / (n + 1) : 100; // 기록 n번 + 평균(100) 1번 가중
+    return { ...c, n, raw, shrunk, value: (shrunk / 100) * perCap };
+  });
+  const mean = rows.reduce((a, r) => a + r.value, 0) / rows.length;
+  let out = rows.map((r) => ({ ...r, gold: Math.max(0, Math.round((base + strength * (mean - r.value)) / step) * step) }));
+  // 반올림으로 합계가 어긋나면 가장 많이 받는 팀에서 맞춘다
+  const diff = base * rows.length - out.reduce((a, r) => a + r.gold, 0);
+  if (diff) {
+    const k = out.reduce((bi, r, i) => (r.gold > out[bi].gold ? i : bi), 0);
+    out[k] = { ...out[k], gold: out[k].gold + diff };
+  }
+  return out;
 }

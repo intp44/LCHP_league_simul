@@ -86,7 +86,7 @@ export function createVerify(ctx, root) {
       detail = computed
         .map(
           ({ pid, team }) =>
-            `<li>${esc(playerName(S, pid))} → <span class="team-chip sm" style="--tc:${TEAM_COLORS[team]}">${esc(teamName(S, team))}</span>
+            `<li>${esc(playerName(S, pid))} → ${team == null ? '<span class="noslot">자리 없음</span>' : `<span class="team-chip sm" style="--tc:${TEAM_COLORS[team]}">${esc(teamName(S, team))}</span>`}
             ${S.results.r3[pid] ? (S.results.r3[pid].team === team ? '✅' : '❌') : ''}</li>`
         )
         .join('');

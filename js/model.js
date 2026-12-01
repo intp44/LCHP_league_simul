@@ -1,8 +1,8 @@
 // 경매 규칙 상수 + 상태 정규화 + 공용 헬퍼
 
-export const TEAM_COUNT = 4;
-export const MEMBERS_PER_TEAM = 4;
-export const PLAYER_COUNT = TEAM_COUNT * MEMBERS_PER_TEAM; // 16
+export const TEAM_COUNT = 6; // 팀장 최대 인원
+export const MEMBERS_PER_TEAM = 4; // 팀장 포함 5명이 최대
+export const PLAYER_COUNT = TEAM_COUNT * MEMBERS_PER_TEAM; // 24 (자리보다 많으면 일부는 '자리 없음')
 export const START_GOLD = 1000;
 export const BID_STEP = 10;
 
@@ -12,8 +12,8 @@ export const GRACE_MS = 400;       // 마감 직전 입찰이 네트워크로 �
 export const INTERLUDE_MS = 3000;  // 낙찰/유찰 후 다음 매물까지 간격
 export const MIN_RESUME_MS = 3000; // 재개 시 최소 남은 시간
 
-export const TEAM_COLORS = ['#ff4d6d', '#3b9cff', '#2fd47a', '#ffb020'];
-export const DEFAULT_TEAM_NAMES = ['A팀', 'B팀', 'C팀', 'D팀'];
+export const TEAM_COLORS = ['#ff4d6d', '#3b9cff', '#2fd47a', '#ffb020', '#a78bfa', '#22d3ee'];
+export const DEFAULT_TEAM_NAMES = ['A팀', 'B팀', 'C팀', 'D팀', 'E팀', 'F팀'];
 
 /** Firebase 는 배열을 객체로 돌려주거나 빈 배열을 지워버릴 수 있어서 정리한다 */
 export function asArray(v) {
@@ -37,7 +37,8 @@ export function normalizeState(raw) {
       captain: t.captain || '',
       gold: typeof t.gold === 'number' ? t.gold : START_GOLD,
       members: t.members || {},
-      active: t.active !== false, // 팀장을 비워 둔 팀은 false (경매에서 빠짐)
+      // 팀장을 비워 둔 팀은 false (경매에서 빠짐). 예전(4팀) 방에 없는 5·6번 팀은 명단 입력 중이 아니면 빠진 팀으로 본다
+      active: teams[i] ? t.active !== false : s.phase === 'setup',
       cap: typeof t.cap === 'number' ? t.cap : MEMBERS_PER_TEAM, // 이 팀의 팀원 정원
       ...(typeof t.startGold === 'number' ? { startGold: t.startGold } : {}), // 명단 확정 때의 시작 골드 (다시 경매용)
     };
@@ -81,6 +82,8 @@ export const memberCount = (team) => Object.keys(team.members || {}).length;
 export const teamCap = (team) => (team.active === false ? 0 : typeof team.cap === 'number' ? team.cap : MEMBERS_PER_TEAM);
 export const slotsLeft = (team) => teamCap(team) - memberCount(team);
 export const activeTeamIdx = (S) => S.teams.map((t, i) => (t.active === false ? -1 : i)).filter((i) => i >= 0);
+/** 참가 팀 전체의 남은 자리 수 */
+export const totalSlotsLeft = (S) => activeTeamIdx(S).reduce((a, i) => a + Math.max(0, slotsLeft(S.teams[i])), 0);
 export const teamName = (S, i) => S.teams[i]?.name || DEFAULT_TEAM_NAMES[i];
 export const playerName = (S, pid) => S.players[pid]?.name || pid;
 export const playerMemo = (S, pid) => S.players[pid]?.memo || '';

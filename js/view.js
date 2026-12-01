@@ -167,7 +167,7 @@ export function createView(ctx) {
     const setup = S.phase === 'setup';
     const highTeam = S.phase === 'bidding' ? S.current?.high?.team : undefined;
     const shown = S.teams.map((t, i) => i).filter((i) => (setup ? true : S.teams[i].active !== false));
-    $('teams').style.setProperty('--n', shown.length);
+    $('teams').style.setProperty('--n', shown.length > 4 ? 3 : shown.length); // 5~6팀은 3열 2줄
     $('teams').innerHTML = shown
       .map((i) => {
         const t0 = S.teams[i];
@@ -246,9 +246,11 @@ export function createView(ctx) {
       list.innerHTML = inp.players
         .map((pid) => {
           const res = S.results.r3[pid];
-          const right = res
-            ? `<span class="team-chip sm" style="--tc:${TEAM_COLORS[res.team]}">${esc(teamName(S, res.team))}</span> 0골드`
-            : '<span class="muted">배분 대기</span>';
+          const right = !res
+            ? '<span class="muted">배분 대기</span>'
+            : res.status === 'noslot'
+              ? '<span class="noslot">자리 없음</span>'
+              : `<span class="team-chip sm" style="--tc:${TEAM_COLORS[res.team]}">${esc(teamName(S, res.team))}</span> 0골드`;
           return `<li class="${res ? 'done' : ''}"><span class="o-name">${esc(playerName(S, pid))}</span><span class="o-res">${right}</span></li>`;
         })
         .join('');
@@ -265,6 +267,7 @@ export function createView(ctx) {
         else if (res?.status === 'sold')
           right = `<span class="team-chip sm" style="--tc:${TEAM_COLORS[res.team]}">${esc(teamName(S, res.team))}</span> ${res.price}골드`;
         else if (res?.status === 'unsold') right = '<span class="unsold">유찰</span>';
+        else if (res?.status === 'noslot') right = '<span class="noslot">자리 없음</span>';
         else right = '<span class="muted">대기</span>';
         return `<li class="${isCur ? 'cur' : ''} ${res ? 'done' : ''}" ${isCur ? 'data-cur="1"' : ''}>
           <span class="o-no">${idx + 1}</span>

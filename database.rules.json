@@ -32,7 +32,7 @@
           ".read": "auth != null",
           "$team": {
             ".write": "auth != null && (root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid || (newData.val() === auth.uid && (!data.exists() || data.val() === auth.uid) && newData.parent().parent().child('seatProofs').child($team).exists() && newData.parent().parent().child('seatProofs').child($team).val() === root.child('rooms').child($room).child('secrets/tokens').child($team).val()))",
-            ".validate": "$team.matches(/^[0-3]$/) && newData.isString()"
+            ".validate": "$team.matches(/^[0-5]$/) && newData.isString()"
           }
         },
         "seatProofs": {
@@ -48,14 +48,14 @@
           },
           "$team": {
             ".write": "auth != null && (root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid || root.child('rooms').child($room).child('seats').child($team).val() === auth.uid)",
-            ".validate": "$team.matches(/^[0-3]$/) && newData.isBoolean()"
+            ".validate": "$team.matches(/^[0-5]$/) && newData.isBoolean()"
           }
         },
         "bidRequests": {
           ".read": "auth != null && root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid",
           ".write": "auth != null && root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid",
           "$req": {
-            ".write": "auth != null && !data.exists() && newData.exists() && newData.child('team').isString() && newData.child('team').val().matches(/^[0-3]$/) && root.child('rooms').child($room).child('seats').child(newData.child('team').val()).val() === auth.uid",
+            ".write": "auth != null && !data.exists() && newData.exists() && newData.child('team').isString() && newData.child('team').val().matches(/^[0-5]$/) && root.child('rooms').child($room).child('seats').child(newData.child('team').val()).val() === auth.uid",
             ".validate": "newData.hasChildren(['team', 'amount', 'ts', 'uid']) && newData.child('amount').isNumber() && newData.child('ts').val() === now && newData.child('uid').val() === auth.uid",
             "team": {
               ".validate": true
@@ -95,7 +95,7 @@
               ".validate": "newData.val() === 'viewer' || (newData.val() === 'host' && root.child('rooms').child($room).child('meta/hostUid').val() === auth.uid) || (newData.val() === 'captain' && newData.parent().child('team').isString() && root.child('rooms').child($room).child('seats').child(newData.parent().child('team').val()).val() === auth.uid)"
             },
             "team": {
-              ".validate": "newData.isString() && newData.val().matches(/^[0-3]$/) && newData.parent().child('role').val() === 'captain'"
+              ".validate": "newData.isString() && newData.val().matches(/^[0-5]$/) && newData.parent().child('role').val() === 'captain'"
             },
             "$other": {
               ".validate": false

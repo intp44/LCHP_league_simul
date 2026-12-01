@@ -20,6 +20,7 @@ import {
   slotsLeft,
   teamCap,
   activeTeamIdx,
+  totalSlotsLeft,
   teamName,
   playerName,
   unsoldOf,
@@ -30,6 +31,7 @@ import {
   toast,
 } from './model.js';
 import { generateSeed, sha256Hex, shuffleWithSeed, assignWithSeed } from './shuffle.js';
+import { computeStats, recommendGold } from './stats-calc.js';
 
 const MY_ROOMS_KEY = 'auction-my-rooms';
 
@@ -113,7 +115,8 @@ export function buildArchive(S, roomId) {
   const players = {};
   for (const [pid, p] of Object.entries(S.players || {})) players[pid] = { name: p.name, memo: p.memo || '' };
   const lots = Object.values(S.lots || {}).map((l) => ({ ...l, bids: (l.bids && (Array.isArray(l.bids) ? l.bids : Object.values(l.bids))) || [] }));
-  return { v: 1, roomId, game: S.game || 1, teams, players, order1: S.orders.r1 || [], order2: S.orders.r2 || [], lots };
+  const noslot = Object.keys(players).filter((pid) => ['r1', 'r2', 'r3'].some((r) => S.results?.[r]?.[pid]?.status === 'noslot'));
+  return { v: 1, roomId, game: S.game || 1, teams, players, order1: S.orders.r1 || [], order2: S.orders.r2 || [], lots, noslot };
 }
 
 export async function initHost(ctx, slot) {
@@ -132,10 +135,28 @@ export async function initHost(ctx, slot) {
   // ---------- 초기 로드 ----------
   let S = normalizeState((await fb.get(R('state'))).val());
   const tokens = (await fb.get(R('secrets/tokens'))).val() || {};
+  // 예전(4팀) 방에는 5·6번 팀장 토큰이 없어서 채워 넣는다
+  for (let i = 0; i < TEAM_COUNT; i++) {
+    if (!tokens[i]) {
+      tokens[i] = randomToken(12);
+      fb.set(R('secrets/tokens/' + i), tokens[i]).catch(() => {});
+    }
+  }
   let active = true; // 이 탭이 현재 심판인지 (다른 탭이 열리면 false)
   let connected = fb.isConnected();
   let busy = false; // 비동기 작업 중에는 타이머/입찰 처리를 멈춤
   let lastHistory = null;
+  // 추천 시작 골드 계산용 역대 본선 기록
+  let histPlayers = [];
+  let refreshRec = () => {};
+  fb.onValue(
+    fb.ref(db, 'archive'),
+    (snap) => {
+      histPlayers = computeStats(snap.val() || {}).players;
+      refreshRec();
+    },
+    () => {}
+  );
   const queue = [];
   const sessionId = randomToken(6);
 
@@ -267,14 +288,30 @@ export async function initHost(ctx, slot) {
   });
 
   // ---------- 매물 진행 ----------
+  /** 남은 사람들을 '자리 없음'으로 처리 (모든 팀 정원 완료). 로그 문구 반환 */
+  function markNoSlot(key, pids) {
+    for (const pid of pids) S.results[key][pid] = { status: 'noslot' };
+    return pids.length ? `자리 없음 ${pids.length}명 (모든 팀 정원 완료): ${pids.map((p) => playerName(S, p)).join(', ')}` : '';
+  }
   function startNextLot(now) {
-    const order = S.orders['r' + S.round];
+    const key = 'r' + S.round;
+    const order = S.orders[key];
     const i = S.cursor + 1;
-    if (i >= order.length) {
+    const full = totalSlotsLeft(S) <= 0;
+    if (i >= order.length || full) {
+      const logs = [];
+      if (full) {
+        // 모든 팀이 꽉 찼으면 아직 안 나온 사람과 이번 라운드 유찰자는 들어갈 자리가 없다
+        const rest = order.slice(Math.max(0, i)).filter((pid) => !S.results[key][pid]);
+        const msg = markNoSlot(key, [...rest, ...unsoldOf(S, S.round)]);
+        if (msg) logs.push([msg, 'info']);
+      }
       S.phase = 'roundEnd';
       S.current = null;
+      S.cursor = order.length - 1;
       const n = unsoldOf(S, S.round).length;
-      commit([[`${S.round}라운드 종료 — 유찰 ${n}명`, 'info']]);
+      logs.unshift([`${S.round}라운드 종료 — 유찰 ${n}명${full ? ' · 모든 팀 정원 완료' : ''}`, 'info']);
+      commit(logs);
       return;
     }
     S.cursor = i;
@@ -541,14 +578,13 @@ export async function initHost(ctx, slot) {
       S.teams.forEach((t, i) => {
         for (let k = 0; k < slotsLeft(t); k++) slots.push(i);
       });
-      if (slots.length < players.length) {
-        throw new Error(`빈 자리(${slots.length})가 유찰자 수(${players.length})보다 적습니다. 팀원 상태를 확인하세요.`);
-      }
+      if (!slots.length) throw new Error('남은 자리가 없습니다. 경매 종료를 눌러주세요.');
       const seed = generateSeed();
       const hash = await sha256Hex(seed);
       S.phase = 'assignReady';
       S.shuffle.r3 = { hash, input: { players, slots } };
-      await commit([[`랜덤 배분 준비 (${players.length}명) · 시드 해시 공개: ${hash.slice(0, 16)}…`, 'admin']], {
+      const extra = players.length > slots.length ? ` · 빈 자리 ${slots.length}개라 ${players.length - slots.length}명은 자리 없음` : '';
+      await commit([[`랜덤 배분 준비 (${players.length}명${extra}) · 시드 해시 공개: ${hash.slice(0, 16)}…`, 'admin']], {
         'secrets/seeds/r3': seed,
       });
     });
@@ -567,11 +603,19 @@ export async function initHost(ctx, slot) {
       const snap = snapshotOf(S);
       const result = assignWithSeed(players, slots, seed);
       const logs = [];
+      const left = [];
       for (const { pid, team } of result) {
+        if (team == null) {
+          // 빈 자리보다 유찰자가 많으면 셔플 뒤쪽 사람은 자리 없음
+          S.results.r3[pid] = { status: 'noslot' };
+          left.push(playerName(S, pid));
+          continue;
+        }
         S.teams[team].members[pid] = { price: 0, seq: ++S.seq, round: 3, random: true };
         S.results.r3[pid] = { status: 'random', team };
         logs.push([`랜덤 배분: ${playerName(S, pid)} → ${teamName(S, team)} (0골드)`, 'sold']);
       }
+      if (left.length) logs.push([`자리 없음 ${left.length}명: ${left.join(', ')}`, 'info']);
       await revealSeeds();
       S.phase = 'done';
       S.current = null;
@@ -584,6 +628,9 @@ export async function initHost(ctx, slot) {
 
   async function finishAuction() {
     await withBusy(async () => {
+      const leftover = unsoldOf(S, S.round);
+      const msg = leftover.length ? markNoSlot('r' + S.round, leftover) : '';
+      if (msg) await commit([[msg, 'info']]);
       await revealSeeds();
       S.phase = 'done';
       S.current = null;
@@ -747,6 +794,8 @@ export async function initHost(ctx, slot) {
         break;
       case 'roundEnd':
         if (u1 === 0) b.push(`<button class="btn primary big" data-act="finish" ${dis}>🏁 경매 종료 (시드 공개)</button>`);
+        else if (totalSlotsLeft(S) <= 0)
+          b.push(`<button class="btn primary big" data-act="finish" ${dis}>🏁 경매 종료 (남은 ${u1}명 자리 없음)</button>`);
         else if (S.round === 1)
           b.push(`<button class="btn primary big" data-act="r2" ${dis}>🔀 2라운드 준비 (유찰 ${u1}명 셔플)</button>`);
         else b.push(`<button class="btn primary big" data-act="assignPrep" ${dis}>🎲 랜덤 배분 준비 (유찰 ${u1}명)</button>`);
@@ -859,7 +908,8 @@ export async function initHost(ctx, slot) {
               <label class="gold-in" title="시작 골드 (${BID_STEP} 단위)"><input name="tgold${i}" type="number" inputmode="numeric" min="0" max="99990" step="${BID_STEP}" value="${esc(tv(i, 'gold'))}" /><span>G</span></label>
             </div>`).join('')}
         </div>
-        <p class="muted small roster-note">팀장 칸을 비워 둔 팀은 이번 경매에서 빠집니다 (최소 2팀). 팀마다 시작 골드를 다르게 정할 수 있습니다 (기본 ${START_GOLD}, ${BID_STEP} 단위).</p>
+        <p class="muted small roster-note">팀장 칸을 비워 둔 팀은 이번 경매에서 빠집니다 (최소 2팀). 팀마다 시작 골드를 다르게 정할 수 있습니다 (기본 ${START_GOLD}, ${BID_STEP} 단위). 팀은 팀장 포함 최대 5명입니다.</p>
+        <div class="rec-gold hidden" id="recGold"></div>
         <h3>팀원 (최대 ${PLAYER_COUNT}명 · 빈 칸은 무시)
           <span class="h3-actions">
             <button type="button" class="btn sm ghost" id="btnPaste">한 번에 붙여넣기</button>
@@ -911,8 +961,40 @@ export async function initHost(ctx, slot) {
         [...sel.options].slice(1).forEach((o, i) => (o.textContent = `→ ${d.teams[i].name || DEFAULT_TEAM_NAMES[i]}${d.teams[i].captain ? '' : ' (제외)'}`))
       );
       ctx.emit('setupPreview');
+      updateRec(d);
       return d;
     };
+    // 💡 추천 시작 골드: 팀장의 역대 몸값(상대 지수)이 높을수록 덜 받는다 (절반 보정)
+    let lastRecs = [];
+    function updateRec(d = readForm()) {
+      const box = form.querySelector('#recGold');
+      const caps = d.teams.map((t, i) => ({ i, name: t.captain, label: t.name || DEFAULT_TEAM_NAMES[i] })).filter((c) => c.name);
+      if (caps.length < 2) {
+        box.classList.add('hidden');
+        lastRecs = [];
+        return;
+      }
+      const filled = d.players.filter((p) => p.name).length;
+      const capN = Math.min(MEMBERS_PER_TEAM, Math.ceil(Math.max(1, filled) / caps.length));
+      const playing = Math.min(filled || caps.length * MEMBERS_PER_TEAM, capN * caps.length);
+      lastRecs = recommendGold(caps, histPlayers, playing, { base: START_GOLD, step: BID_STEP });
+      box.classList.remove('hidden');
+      box.innerHTML = `<span class="rg-title">💡 추천 시작 골드</span>
+        ${lastRecs
+          .map(
+            (r) => `<span class="rg-chip" title="${esc(r.name)}: ${r.n ? `역대 몸값 지수 ${Math.round(r.raw)} (${r.n}회)` : '경매 기록 없음 → 평균(100)으로 가정'} → 보정 ${Math.round(r.shrunk)}">
+              <span class="rg-team" style="--tc:${TEAM_COLORS[r.i]}">${esc(r.label)}</span> ${esc(r.name)} <b>${r.gold}</b></span>`
+          )
+          .join('')}
+        <button type="button" class="btn sm" id="recApply">모두 적용</button>
+        <span class="muted small rg-note">팀장도 팀원 한 명으로 보고, 역대 몸값이 높을수록 덜 받게 계산 (기록이 적으면 평균 쪽으로 보정 · 절반만 반영)</span>`;
+      box.querySelector('#recApply').onclick = () => {
+        for (const r of lastRecs) form.elements['tgold' + r.i].value = r.gold;
+        form.dispatchEvent(new Event('input'));
+        toast('추천 시작 골드를 적용했습니다');
+      };
+    }
+    refreshRec = () => form.isConnected && updateRec();
     form.addEventListener('input', (e) => {
       if (e.target?.classList?.contains('pre-team')) e.target.closest('.rrow').classList.toggle('pre', e.target.value !== '');
       const d = syncPreview();
@@ -943,12 +1025,13 @@ export async function initHost(ctx, slot) {
       const caps = ['가렌', '아리', '리신', '징크스'];
       for (let i = 0; i < TEAM_COUNT; i++) {
         form.elements['tname' + i].value = DEFAULT_TEAM_NAMES[i];
-        form.elements['tcap' + i].value = caps[i];
+        form.elements['tcap' + i].value = caps[i] || ''; // 샘플은 4팀
         form.elements['tgold' + i].value = START_GOLD;
       }
       for (let j = 0; j < PLAYER_COUNT; j++) {
-        form.elements['pname' + j].value = `선수${String(j + 1).padStart(2, '0')}`;
-        form.elements['pmemo' + j].value = `${pos[j % 5]} / ${tier[(j * 3) % tier.length]}`;
+        const on = j < caps.length * MEMBERS_PER_TEAM; // 샘플은 16명
+        form.elements['pname' + j].value = on ? `선수${String(j + 1).padStart(2, '0')}` : '';
+        form.elements['pmemo' + j].value = on ? `${pos[j % 5]} / ${tier[(j * 3) % tier.length]}` : '';
         form.elements['pteam' + j].value = '';
         form.elements['pteam' + j].closest('.rrow').classList.remove('pre');
       }
@@ -966,8 +1049,10 @@ export async function initHost(ctx, slot) {
       const names = filled.map((p) => p.name);
       const all = [...names, ...activeIdx.map((i) => d.teams[i].captain)];
       if (new Set(all).size !== all.length && !confirm('중복된 이름이 있습니다. 그래도 진행할까요?')) return;
-      const cap = Math.ceil(filled.length / activeIdx.length);
-      if (!confirm(`팀 ${activeIdx.length}개 · 팀원 ${filled.length}명 (팀당 최대 ${cap}명)으로 확정하고 1라운드 셔플 순서를 공개할까요?`)) return;
+      // 팀당 정원: 팀장 포함 5명(팀원 4명)이 최대. 인원이 적으면 고르게 나눈다
+      const cap = Math.min(MEMBERS_PER_TEAM, Math.ceil(filled.length / activeIdx.length));
+      const over = filled.length - cap * activeIdx.length;
+      if (!confirm(`팀 ${activeIdx.length}개 · 팀원 ${filled.length}명 (팀당 최대 ${cap}명, 팀장 포함 ${cap + 1}명)으로 확정할까요?` + (over > 0 ? `\n\n자리가 ${cap * activeIdx.length}개라 ${over}명은 '자리 없음'으로 빠지게 됩니다 (경매 순서·랜덤 배분 결과에 따라).` : '') + '\n\n확정하면 1라운드 셔플 순서가 공개됩니다.')) return;
       const golds = d.teams.map((t) => (t.gold === '' ? START_GOLD : Number(t.gold)));
       const badGold = golds.findIndex((g, i) => d.teams[i].captain && (!Number.isInteger(g) || g < 0 || g > 99990 || g % BID_STEP !== 0));
       if (badGold >= 0) return toast(`${badGold + 1}번 팀 시작 골드는 0~99990 사이 ${BID_STEP} 단위로 입력하세요`, 'error');

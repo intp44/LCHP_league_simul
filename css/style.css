@@ -544,3 +544,13 @@ body.on-data #roomInfo, body.on-data #presence { opacity: 0.5; }
 .cm-form input { padding: 8px 10px; font-size: 0.88rem; }
 .nc-cmc { color: var(--muted); font-weight: 600; margin-left: 4px; }
 @media (max-width: 600px) { .cm-form { grid-template-columns: 1fr auto; } .cm-form .cm-nick { grid-column: 1 / -1; } }
+.cm-tag { font-size: 0.7rem; font-family: ui-monospace, Menlo, monospace; color: var(--muted); background: rgba(255, 255, 255, 0.05); padding: 0 5px; border-radius: 4px; margin-left: -4px; }
+.noslot { color: #64748b; font-size: 0.8rem; font-weight: 600; }
+.order li:has(.noslot) .o-name { opacity: 0.45; text-decoration: line-through; }
+/* 추천 시작 골드 */
+.rec-gold { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 8px 0 4px; padding: 10px 12px; border: 1px solid rgba(200, 162, 74, 0.35); border-radius: 10px; background: rgba(200, 162, 74, 0.06); }
+.rg-title { font-weight: 800; color: var(--accent2); margin-right: 4px; }
+.rg-chip { font-size: 0.82rem; padding: 3px 9px; border-radius: 99px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.03); cursor: help; }
+.rg-chip b { color: var(--accent2); margin-left: 2px; font-variant-numeric: tabular-nums; }
+.rg-team { font-weight: 800; color: var(--tc); }
+.rg-note { flex-basis: 100%; }
