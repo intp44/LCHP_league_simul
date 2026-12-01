@@ -129,11 +129,11 @@ function setupTabs(session) {
   const apply = () => {
     const tab = { '#data': 'data', '#people': 'people', '#news': 'news' }[location.hash] || 'auction';
     main.classList.toggle('hidden', tab !== 'auction');
-    for (const [k, el] of Object.entries(views)) el.classList.toggle('hidden', tab !== k);
+    for (const [k, el] of Object.entries(views)) el?.classList.toggle('hidden', tab !== k); // 캐시된 옛 index.html 에는 없는 칸이 있을 수 있음
     document.querySelectorAll('#topTabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
     document.body.classList.toggle('on-data', tab !== 'auction');
     if (tab === 'data' && !made.data) made.data = createStats(session, views.data);
-    if (tab === 'people' && !made.people) made.people = createPeople(session, views.people);
+    if (tab === 'people' && !made.people && views.people) made.people = createPeople(session, views.people);
     if (tab === 'news' && !made.news) made.news = createNews(session, views.news);
   };
   document.querySelector('#topTabs a[data-tab="auction"]').addEventListener('click', (e) => {
