@@ -30,10 +30,14 @@ const T = {
   playerStreak: ['{name}, {k}회 연속 우승 팀 소속 — 우승 보증수표', '{name} 데려가면 이긴다? {k}연속 우승'],
   capStreakW: ['{cap} 팀장 {k}연승 질주', '{cap}, {k}회 연속 우승 지휘'],
   capStreakL: ['{cap} 팀장 {k}연패 늪', '{cap}, 아직 우승이 없다 — {k}연패'],
-  leader: ['명장 순위 1위 {cap} (승률 {rate})', '현재 최고의 명장은 {cap} — 승률 {rate}'],
+  leader: ['명장 순위 1위 {cap} (우승률 {rate})', '현재 최고의 명장은 {cap} — 우승률 {rate}'],
   leaderTie: ['명장 순위 공동 선두 {caps}', '{caps}, 명장 순위 공동 1위 경쟁'],
   snipe: ['{cap}, 마감 {sec}초 전 스나이핑으로 {name} 낙찰', '막판 {sec}초의 기적 — {cap}이(가) {name}를 낚아챘다'],
   war: ['{name} 두고 입찰 {n}회 혈전, {team}이(가) {price}골드에 승리', '{teams}팀이 달려든 {name}, {n}번의 입찰 끝에 {price}골드'],
+  final: ['결승 {wteam} {score} {lteam} — {wcap} 팀장 정상', '{no}회차 결승, {wteam}이(가) {lteam}을(를) {score}로 꺾었다'],
+  finalSweep: ['결승 {score} 완승! {wteam}, {lteam} 상대로 한 세트도 안 내줬다', '{wcap}의 {wteam}, 결승 {score} 셧아웃'],
+  upset: ['반전 — {lgold}골드 쓴 {lteam}, {wgold}골드 {wteam}에 무릎', '골드는 거들 뿐? {wteam}({wgold}G)이 {lteam}({lgold}G) 잡았다'],
+  unbeaten: ['{team} 예선 {w}전 전승, 무패 행진', '{cap}의 {team}, 결승 전까지 {w}승 0패'],
   firstAll: ['리그 본선 {n}회 누적 거래 {gold}골드 돌파', '본선 {n}회 동안 오간 골드 {gold}'],
 };
 
@@ -65,6 +69,37 @@ export function buildHeadlines(archives, stats, max = 8) {
     else add('🏆', T.winPlain, v, 'win');
     const rich = g.teams.slice().sort((a, b) => spent(b) - spent(a))[0];
     if (rich && rich !== w && spent(rich) > spent(w)) add('💸', T.richLost, { team: rich.name, cap: rich.captain, spent: spent(rich) }, 'rich');
+  }
+
+  // 1-2) 경기 결과 (입력된 판만)
+  const ms = arr(g.matches).filter((m) => m.sa !== m.sb);
+  const tOf = (i) => g.teams.find((t) => t.i === i);
+  if (ms.length) {
+    const fin = ms.filter((m) => m.final).slice(-1)[0];
+    const side = (m) => {
+      const wi = m.sa > m.sb ? m.a : m.b;
+      return { W: tOf(wi), L: tOf(wi === m.a ? m.b : m.a), score: `${Math.max(m.sa, m.sb)}:${Math.min(m.sa, m.sb)}`, sweep: Math.min(m.sa, m.sb) === 0 && Math.max(m.sa, m.sb) >= 2 };
+    };
+    if (fin) {
+      const x = side(fin);
+      if (x.W && x.L) add('🏟', x.sweep ? T.finalSweep : T.final, { no, wteam: x.W.name, lteam: x.L.name, wcap: x.W.captain, score: x.score }, 'final');
+    }
+    // 가장 큰 골드 차이를 뒤집은 경기
+    const up = ms
+      .map((m) => ({ m, ...side(m) }))
+      .filter((x) => x.W && x.L && spent(x.L) - spent(x.W) >= 100)
+      .sort((a, b) => spent(b.L) - spent(b.W) - (spent(a.L) - spent(a.W)))[0];
+    if (up) add('🔄', T.upset, { wteam: up.W.name, lteam: up.L.name, wgold: spent(up.W), lgold: spent(up.L) }, 'upset');
+    // 결승 전 경기 전승 팀 (3경기 이상)
+    const pre = ms.filter((m) => !m.final);
+    for (const t of g.teams) {
+      const mine = pre.filter((m) => m.a === t.i || m.b === t.i);
+      const w = mine.filter((m) => (m.sa > m.sb ? m.a : m.b) === t.i).length;
+      if (mine.length >= 3 && w === mine.length) {
+        add('🛡', T.unbeaten, { team: t.name, cap: t.captain, w }, 'unbeaten');
+        break;
+      }
+    }
   }
 
   // 2) 최고가 / 신기록
@@ -157,7 +192,7 @@ export function buildHeadlines(archives, stats, max = 8) {
     else add('👑', T.leader, { cap: lead[0].name, rate: `${Math.round(lead[0].winRate * 100)}%` }, 'leader');
   }
 
-  const PRI = ['win', 'record', 'pstreak', 'snipe', 'war', 'top', 'rich', 'cstreak', 'drop', 'rise', 'bargain', 'leader', 'random', 'steady'];
+  const PRI = ['win', 'final', 'record', 'upset', 'unbeaten', 'pstreak', 'snipe', 'war', 'top', 'rich', 'cstreak', 'drop', 'rise', 'bargain', 'leader', 'random', 'steady'];
   out.sort((a, b) => PRI.indexOf(a.tag) - PRI.indexOf(b.tag));
   return out.slice(0, max).map((h) => ({ ...h, game: no }));
 }

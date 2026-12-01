@@ -46,7 +46,8 @@ const PLAYER_COLS = [
   ['r1UnsoldRate', '1R 유찰률', (r) => r.r1UnsoldRate],
   ['random', '0골드', (r) => r.random],
   ['avgBids', '평균 입찰', (r) => r.avgBids],
-  ['winRate', '승률', (r) => r.winRate],
+  ['winRate', '우승률', (r) => r.winRate],
+  ['matchRate', '경기 승률', (r) => r.matchRate],
 ];
 
 export function createStats(session, root) {
@@ -123,6 +124,7 @@ export function createStats(session, root) {
                 <td class="num gold">${fmt(r.avg)}</td><td class="num">${fmt(r.max)}</td><td class="num">${fmt(r.min)}</td>
                 <td>${pct(r.r1UnsoldRate)}</td><td>${r.random || ''}</td><td>${fmt(r.avgBids, 1)}</td>
                 <td>${r.winRate == null ? '—' : `${pct(r.winRate)} <small class="muted">${r.wins}/${r.decided}</small>`}</td>
+                <td>${r.matchRate == null ? '—' : `${pct(r.matchRate)} <small class="muted">${r.mw}승 ${r.ml}패</small>`}</td>
                 <td>${sparkline(r.hist)}</td><td class="muted small">${esc(r.lanes.join(' '))}</td></tr>`
               )
               .join('')}</tbody></table></div>
@@ -148,19 +150,23 @@ export function createStats(session, root) {
                 ],
                 { label: (r) => r.l, value: (r) => r.v, suffix: 'G' }
               )}
-              <p class="muted small">팀이 경매에서 쓴 골드 평균</p></div>`
-              : `<p class="muted">진행자가 경매 종료 후 <b>🏆 내전 우승 팀</b>을 입력하면 여기에 승률 분석이 나옵니다.</p>`
+              <p class="muted small">팀이 경매에서 쓴 골드 평균</p>
+              ${moneyMatchHtml(S.money)}</div>`
+              : S.money.matchN
+                ? moneyMatchHtml(S.money)
+                : `<p class="muted">진행자가 경매 종료 후 <b>⚔️ 경기 결과</b>나 <b>🏆 우승 팀</b>을 입력하면 여기에 분석이 나옵니다.</p>`
           }
         </section>
 
         <section class="card span-2">
-          <div class="card-head"><h2>👑 명장 순위</h2><span class="muted small">승률 → 우승 횟수 → 출전 횟수 순</span></div>
+          <div class="card-head"><h2>👑 명장 순위</h2><span class="muted small">우승률 → 우승 횟수 → 경기 승률 → 출전 횟수 순</span></div>
           <div class="table-scroll"><table class="dtable">
-            <thead><tr><th>#</th><th>팀장</th><th>출전</th><th>승률</th><th>평균 지출</th><th>평균 남긴 골드</th><th title="입찰에 참여한 매물에서 평균 몇 번 불렀나">매물당 입찰</th><th title="매물마다 첫 입찰을 건 비율">첫 입찰률</th><th title="입찰에 참여한 매물 중 실제로 가져간 비율">입찰 성공률</th><th>최고가 영입</th><th>0골드 영입</th></tr></thead>
+            <thead><tr><th>#</th><th>팀장</th><th>출전</th><th>우승률</th><th title="경기 결과를 입력한 판 기준 (부전승 제외)">경기 승률</th><th>평균 지출</th><th>평균 남긴 골드</th><th title="입찰에 참여한 매물에서 평균 몇 번 불렀나">매물당 입찰</th><th title="매물마다 첫 입찰을 건 비율">첫 입찰률</th><th title="입찰에 참여한 매물 중 실제로 가져간 비율">입찰 성공률</th><th>최고가 영입</th><th>0골드 영입</th></tr></thead>
             <tbody>${S.captains
               .map(
                 (c, i) => `<tr><td><span class="rk-badge ${i < 3 && c.winRate != null ? 'top' + (i + 1) : ''}">${i < 3 && c.winRate != null ? ['🥇', '🥈', '🥉'][i] : i + 1}</span></td><td class="strong">${esc(c.name)}</td><td>${c.apps}</td>
                 <td>${c.winRate == null ? '—' : `${pct(c.winRate)} <small class="muted">${c.wins}/${c.decided}</small>`}</td>
+                <td>${c.matchRate == null ? '—' : `${pct(c.matchRate)} <small class="muted">${c.mw}승 ${c.ml}패${c.finals ? ` · 결승 ${c.finals}` : ''}</small>`}</td>
                 <td class="num gold">${fmt(c.avgSpent)}</td><td class="num">${fmt(c.avgLeft)}</td><td>${fmt(c.bidsPerLot, 1)}</td>
                 <td>${pct(c.firstBidRate)}</td><td>${pct(c.bidWinRate)}</td>
                 <td>${c.top ? `${esc(c.top.name)} <span class="num gold">${fmt(c.top.price)}</span>` : '—'}</td><td>${c.randomGot || ''}</td></tr>`
@@ -210,7 +216,7 @@ export function createStats(session, root) {
         <section class="card span-2">
           <div class="card-head"><h2>📅 회차 기록</h2><span class="muted small">우승 팀은 그 경매의 진행자 브라우저에서만 바꿀 수 있습니다</span></div>
           <div class="table-scroll"><table class="dtable">
-            <thead><tr><th>회차</th><th>날짜</th><th>우승</th><th>총 거래</th><th>평균가</th><th>최고가 매물</th><th>1R 유찰</th><th>0골드</th><th>입찰 수</th><th>경매 시간</th><th></th></tr></thead>
+            <thead><tr><th>회차</th><th>날짜</th><th>우승</th><th title="입력된 경기 수 (부전승 제외)">경기</th><th>총 거래</th><th>평균가</th><th>최고가 매물</th><th>1R 유찰</th><th>0골드</th><th>입찰 수</th><th>경매 시간</th><th></th></tr></thead>
             <tbody>${S.games
               .slice()
               .reverse()
@@ -223,7 +229,7 @@ export function createStats(session, root) {
                   : g.winnerName
                     ? `🏆 ${esc(g.winnerName)}`
                     : '<span class="muted">미정</span>';
-                return `<tr><td class="strong">${g.no}회차</td><td>${g.manual ? `${g.endedAt ? date(g.endedAt) : ''} <span class="tag-manual" title="사진으로 옮겨 넣은 기록: 입찰 과정·셔플 순서·유찰 정보 없음">사진 기록</span>` : date(g.endedAt)}</td><td>${win}</td>
+                return `<tr><td class="strong">${g.no}회차</td><td>${g.manual ? `${g.endedAt ? date(g.endedAt) : ''} <span class="tag-manual" title="사진으로 옮겨 넣은 기록: 입찰 과정·셔플 순서·유찰 정보 없음">사진 기록</span>` : date(g.endedAt)}</td><td>${win}</td><td>${g.matches || '<span class="muted">—</span>'}</td>
                   <td class="num">${fmt(g.total)}</td><td class="num">${fmt(g.avg)}</td>
                   <td>${g.top ? `${esc(g.top.name)} <span class="num gold">${fmt(g.top.price)}</span>` : '—'}</td>
                   <td>${g.manual ? '—' : g.unsold}</td><td>${g.random}</td><td>${g.manual ? '—' : g.bids}</td><td>${g.manual ? '—' : mins(g.dur)}</td>
@@ -233,6 +239,20 @@ export function createStats(session, root) {
         </section>
       </div>
     </section>`;
+  }
+
+  function moneyMatchHtml(m) {
+    if (!m.matchN) return '';
+    const p = m.richMatchP;
+    const verdict =
+      m.matchN < 10
+        ? '아직 경기 수가 적어서 우연과 구분하기 어려워요 (10경기 이상부터 참고)'
+        : p < 0.05
+          ? '동전 던지기로는 잘 안 나오는 쏠림 — 돈이 실제로 영향을 주는 듯'
+          : '동전 던지기로도 충분히 나올 수 있는 수준';
+    return `<div class="money-match">
+      <div class="mid-stat"><b>${pct(m.richMatchRate)}</b> <span>경기 단위로 보면, 골드를 더 쓴 팀이 이긴 비율 <small class="muted">(${m.richMatchWins}/${m.matchN}경기)</small></span></div>
+      <p class="muted small">반반이라고 가정했을 때 이만큼 쏠릴 확률 p = ${p == null ? '—' : p.toFixed(2)} · ${verdict}</p></div>`;
   }
 
   function kpi(label, value, sub = '') {

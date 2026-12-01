@@ -15,6 +15,7 @@ import {
 } from './model.js';
 import { serverNow, onValue, ref } from './firebase.js';
 import { computeStats } from './stats-calc.js';
+import { mountMatches } from './matches.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -72,7 +73,8 @@ export function createView(ctx) {
     if (h.avg != null) chips.push(`<span class="hist-chip">평균 <b>${Math.round(h.avg)}</b></span>`);
     if (h.max != null) chips.push(`<span class="hist-chip">최고 <b>${h.max}</b></span>`);
     if (last) chips.push(`<span class="hist-chip">지난번 <b>${last.price}</b></span>`);
-    if (h.winRate != null) chips.push(`<span class="hist-chip">승률 <b>${pct(h.winRate)}</b> <small>${h.wins}/${h.decided}</small></span>`);
+    if (h.winRate != null) chips.push(`<span class="hist-chip">우승률 <b>${pct(h.winRate)}</b> <small>${h.wins}/${h.decided}</small></span>`);
+    if (h.matchRate != null) chips.push(`<span class="hist-chip">경기 승률 <b>${pct(h.matchRate)}</b> <small>${h.mw}승 ${h.ml}패</small></span>`);
     if (h.r1UnsoldRate != null && h.r1UnsoldRate > 0) chips.push(`<span class="hist-chip">1R 유찰 <b>${pct(h.r1UnsoldRate)}</b></span>`);
     if (h.avgBids != null) chips.push(`<span class="hist-chip">경쟁도 <b>${h.avgBids.toFixed(1)}</b></span>`);
     return chips.join('');
@@ -81,8 +83,10 @@ export function createView(ctx) {
     if (!histLoaded || !name) return '';
     const c = histC.get(String(name).trim());
     if (!c) return '첫 부임';
-    if (c.winRate == null) return `부임 ${c.apps}회`;
-    return `승률 ${pct(c.winRate)}`;
+    const parts = [];
+    if (c.winRate != null) parts.push(`우승률 ${pct(c.winRate)}`);
+    if (c.matchRate != null) parts.push(`경기 ${c.mw}승 ${c.ml}패`);
+    return parts.length ? parts.join(' · ') : `부임 ${c.apps}회`;
   }
 
   // ---------- 무대 ----------
@@ -347,7 +351,14 @@ export function createView(ctx) {
     if (ev.type === 'sold' && ctx.role === 'captain' && ev.team === ctx.team) navigator.vibrate?.(200);
   }
 
+  // ---------- 경기 결과 (경매 종료 후) ----------
+  const mv = $('matches')
+    ? mountMatches($('matches'), { editable: () => ctx.role === 'host' && !!ctx.matchApi, api: () => ctx.matchApi })
+    : null;
+  ctx.on('matchApi', () => ctx.state && mv?.render(ctx.state, true));
+
   function render(S) {
+    mv?.render(S);
     renderStage(S);
     renderTeams(S);
     renderOrder(S);

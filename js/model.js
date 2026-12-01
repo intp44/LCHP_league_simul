@@ -64,6 +64,7 @@ export function normalizeState(raw) {
   s.game = s.game || 1; // 같은 방에서 '다시 경매'한 횟수 (보관함 키에 사용)
   s.lots = s.lots || {}; // 매물별 기록 (입찰 과정 포함)
   s.winner = typeof s.winner === 'number' ? s.winner : null; // 내전 우승 팀
+  s.matches = s.matches && typeof s.matches === 'object' ? s.matches : {}; // 경기 결과 {id: {a, b, sa, sb, final, at}}
   s.cursor = typeof s.cursor === 'number' ? s.cursor : -1;
   s.seq = s.seq || 0;
   s.nextAt = s.nextAt || 0;

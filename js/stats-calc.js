@@ -48,15 +48,17 @@ export function computeStats(archives) {
   let lotsR1 = 0;
   let bidsTotal = 0;
   let snipeCount = 0;
+  const moneyMatches = []; // 경기별: 골드를 더 쓴 팀이 이겼나
+  let matchTotal = 0;
 
   const P = (name) => {
     const k = nameKey(name);
-    if (!players.has(k)) players.set(k, { name: k, apps: 0, idx: [], prices: [], random: 0, r1Lots: 0, r1Unsold: 0, bids: [], teamsBidding: [], hist: [], wins: 0, decided: 0, lanes: new Set() });
+    if (!players.has(k)) players.set(k, { name: k, apps: 0, idx: [], prices: [], random: 0, r1Lots: 0, r1Unsold: 0, bids: [], teamsBidding: [], hist: [], wins: 0, decided: 0, mw: 0, ml: 0, lanes: new Set() });
     return players.get(k);
   };
   const C = (name) => {
     const k = nameKey(name);
-    if (!captains.has(k)) captains.set(k, { name: k, apps: 0, wins: 0, decided: 0, spent: [], left: [], lotsBid: 0, lotsWonBid: 0, firstBids: 0, bids: 0, top: null, randomGot: 0, teamValue: [], lotsSeen: 0 });
+    if (!captains.has(k)) captains.set(k, { name: k, apps: 0, wins: 0, decided: 0, spent: [], left: [], lotsBid: 0, lotsWonBid: 0, firstBids: 0, bids: 0, top: null, randomGot: 0, teamValue: [], lotsSeen: 0, mw: 0, ml: 0, finals: 0 });
     return captains.get(k);
   };
 
@@ -123,6 +125,24 @@ export function computeStats(archives) {
       }
     });
 
+    // 경기 결과 (부전승은 애초에 입력하지 않음)
+    const matches = arr(g.matches).filter((m) => byIndex.has(m.a) && byIndex.has(m.b) && m.sa !== m.sb);
+    const spentOf = (ti) => teamSpent[g.teams.indexOf(byIndex.get(ti))];
+    for (const m of matches) {
+      matchTotal++;
+      const w = m.sa > m.sb ? m.a : m.b;
+      const l = w === m.a ? m.b : m.a;
+      const cw = C(capOf(w));
+      const cl = C(capOf(l));
+      cw.mw++;
+      cl.ml++;
+      if (m.final) (cw.finals++, cl.finals++);
+      byIndex.get(w).members.forEach((x) => P(pname(x.pid)).mw++);
+      byIndex.get(l).members.forEach((x) => P(pname(x.pid)).ml++);
+      const sw = spentOf(w), sl = spentOf(l);
+      if (sw !== sl) moneyMatches.push({ richWon: sw > sl, diff: Math.abs(sw - sl), final: !!m.final });
+    }
+
     // 매물(입찰 과정)
     let gameBids = 0;
     let gameDur = 0;
@@ -186,6 +206,7 @@ export function computeStats(archives) {
       bids: gameBids,
       dur: gameDur,
       winner,
+      matches: matches.length,
       winnerName: wTeam ? `${wTeam.name} (${wTeam.captain})` : null,
       richestWon: wTeam ? teamSpent[g.teams.indexOf(wTeam)] === maxSpent : null,
     });
@@ -209,6 +230,9 @@ export function computeStats(archives) {
       winRate: s.decided ? s.wins / s.decided : null,
       wins: s.wins,
       decided: s.decided,
+      mw: s.mw,
+      ml: s.ml,
+      matchRate: s.mw + s.ml ? s.mw / (s.mw + s.ml) : null, // 경기(세트 묶음) 승률
       lanes: [...s.lanes],
       hist: s.hist,
       trend: s.prices.length >= 2 ? s.hist.filter((h) => !h.random).slice(-1)[0].price - s.hist.filter((h) => !h.random).slice(-2)[0].price : null,
@@ -230,9 +254,20 @@ export function computeStats(archives) {
       winRate: c.decided ? c.wins / c.decided : null,
       wins: c.wins,
       decided: c.decided,
+      mw: c.mw,
+      ml: c.ml,
+      finals: c.finals,
+      matchRate: c.mw + c.ml ? c.mw / (c.mw + c.ml) : null,
     }))
-    // 명장 순위: 승률 → 우승 횟수 → 출전 횟수 → 입찰 성공률
-    .sort((a, b) => (b.winRate ?? -1) - (a.winRate ?? -1) || b.wins - a.wins || b.apps - a.apps || (b.bidWinRate ?? -1) - (a.bidWinRate ?? -1));
+    // 명장 순위: 우승률 → 우승 횟수 → 경기 승률 → 출전 횟수 → 입찰 성공률
+    .sort(
+      (a, b) =>
+        (b.winRate ?? -1) - (a.winRate ?? -1) ||
+        b.wins - a.wins ||
+        (b.matchRate ?? -1) - (a.matchRate ?? -1) ||
+        b.apps - a.apps ||
+        (b.bidWinRate ?? -1) - (a.bidWinRate ?? -1)
+    );
 
   const pairRows = [...pairs.entries()]
     .map(([k, n]) => ({ captain: k.split('|')[0], player: k.split('|')[1], n }))
@@ -289,8 +324,27 @@ export function computeStats(archives) {
       richestWonRate: decidedGames.length ? decidedGames.filter((g) => g.richestWon).length / decidedGames.length : null,
       winnerAvgSpent: avg(winnerSpent),
       loserAvgSpent: avg(loserSpent),
+      // 경기 단위: 골드를 더 쓴 팀이 이긴 비율 + 반반(50%)이라고 가정했을 때 이 정도로 쏠릴 확률(양측 이항검정)
+      matches: matchTotal,
+      matchN: moneyMatches.length,
+      richMatchWins: moneyMatches.filter((m) => m.richWon).length,
+      richMatchRate: moneyMatches.length ? moneyMatches.filter((m) => m.richWon).length / moneyMatches.length : null,
+      richMatchP: moneyMatches.length ? binomTwoSided(moneyMatches.filter((m) => m.richWon).length, moneyMatches.length) : null,
     },
   };
+}
+
+/** 양측 이항검정 p값 (p=0.5): 동전 던지기라면 이만큼(혹은 더) 한쪽으로 쏠릴 확률 */
+export function binomTwoSided(k, n) {
+  if (!n) return null;
+  const pmf = [];
+  let c = 1;
+  for (let i = 0; i <= n; i++) {
+    pmf.push(c / 2 ** n);
+    c = (c * (n - i)) / (i + 1);
+  }
+  const obs = pmf[k];
+  return Math.min(1, pmf.filter((p) => p <= obs * (1 + 1e-9)).reduce((a, b) => a + b, 0));
 }
 
 /**

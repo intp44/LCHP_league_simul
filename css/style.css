@@ -395,7 +395,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .btn.danger:hover { background: rgba(239, 68, 68, 0.12); }
 .official-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px dashed var(--line); border-radius: 10px; cursor: pointer; }
 .official-toggle.on { border-style: solid; border-color: var(--accent); background: rgba(200, 162, 74, 0.1); }
-.winner-pick { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; }
+.winner-pick { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; white-space: nowrap; }
 .winner-pick select { min-width: 160px; }
 
 /* ---------- 상단 탭 ---------- */
@@ -554,3 +554,44 @@ body.on-data #roomInfo, body.on-data #presence { opacity: 0.5; }
 .rg-chip b { color: var(--accent2); margin-left: 2px; font-variant-numeric: tabular-nums; }
 .rg-team { font-weight: 800; color: var(--tc); }
 .rg-note { flex-basis: 100%; }
+
+/* ---------- 경기 결과 ---------- */
+.matches-card { margin-top: 14px; }
+.matches-card .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.mt-champ { font-size: 0.9rem; color: var(--accent2); }
+.mt-team { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
+.mt-team::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--tc); flex: none; }
+.mt-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 10px; }
+.mt-pick > .muted { flex-basis: 100%; }
+.mt-teambtn { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 0; padding: 6px 12px; border-radius: 10px;
+  background: var(--card2); color: var(--text); border: 1px solid var(--line); border-left: 4px solid var(--tc); cursor: pointer; font: inherit; font-weight: 600; }
+.mt-teambtn small { color: var(--muted); font-weight: 400; font-size: 0.75rem; }
+.mt-teambtn:hover { border-color: var(--tc); }
+.mt-teambtn.on { background: color-mix(in srgb, var(--tc) 18%, var(--card2)); border-color: var(--tc); }
+.mt-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; margin-bottom: 12px;
+  background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; }
+.mt-form input[type='number'] { width: 54px; text-align: center; font-size: 1.05rem; font-weight: 700; }
+.mt-form select { min-width: 150px; }
+.mt-colon { font-weight: 700; color: var(--muted); }
+.mt-final { margin-left: 4px; }
+.mt-hint { flex-basis: 100%; margin: 2px 0 0; }
+.mt-body { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(240px, 1.3fr); gap: 14px; align-items: start; }
+.mt-body > p { grid-column: 1 / -1; margin: 0; }
+.mt-table tr.champ td { background: rgba(240, 213, 138, 0.06); }
+.mt-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.mt-list li { display: grid; grid-template-columns: auto 1fr auto 1fr auto; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: var(--card2); }
+.mt-list li .mt-side { color: var(--muted); }
+.mt-list li .mt-side.win { color: var(--text); }
+.mt-list li .mt-side:last-of-type { justify-self: end; }
+.mt-tag.none { background: none; padding: 0; }
+.mt-list li.final { border: 1px solid rgba(240, 213, 138, 0.45); background: rgba(240, 213, 138, 0.07); }
+.mt-tag { font-size: 0.7rem; font-weight: 700; color: #1a1406; background: var(--accent2); padding: 1px 6px; border-radius: 6px; }
+.mt-score { font-variant-numeric: tabular-nums; color: var(--muted); }
+.mt-score b { color: var(--muted); font-size: 1.05rem; }
+.mt-score b.win { color: var(--accent2); }
+.mt-del { padding: 2px 8px; }
+@media (max-width: 760px) { .mt-body { grid-template-columns: 1fr; } }
+
+.money-match { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.money-match .mid-stat b { font-size: 1.5rem; color: var(--accent2); margin-right: 6px; }
+.money-match p { margin: 4px 0 0; }

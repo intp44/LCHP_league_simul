@@ -116,7 +116,11 @@ export function buildArchive(S, roomId) {
   for (const [pid, p] of Object.entries(S.players || {})) players[pid] = { name: p.name, memo: p.memo || '' };
   const lots = Object.values(S.lots || {}).map((l) => ({ ...l, bids: (l.bids && (Array.isArray(l.bids) ? l.bids : Object.values(l.bids))) || [] }));
   const noslot = Object.keys(players).filter((pid) => ['r1', 'r2', 'r3'].some((r) => S.results?.[r]?.[pid]?.status === 'noslot'));
-  return { v: 1, roomId, game: S.game || 1, teams, players, order1: S.orders.r1 || [], order2: S.orders.r2 || [], lots, noslot };
+  const matches = Object.values(S.matches || {})
+    .filter((m) => typeof m.a === 'number' && typeof m.b === 'number')
+    .sort((a, b) => (a.at || 0) - (b.at || 0))
+    .map((m) => ({ a: m.a, b: m.b, sa: m.sa, sb: m.sb, final: !!m.final }));
+  return { v: 1, roomId, game: S.game || 1, teams, players, order1: S.orders.r1 || [], order2: S.orders.r2 || [], lots, noslot, matches };
 }
 
 export async function initHost(ctx, slot) {
@@ -643,7 +647,7 @@ export async function initHost(ctx, slot) {
   const archiveId = () => `${roomId}-${S.game || 1}`;
   const AR = () => fb.ref(db, 'archive/' + archiveId());
   /** 본선 + 종료 상태면 보관함에 저장(덮어쓰기), 아니면 이 판의 보관 기록을 지운다 */
-  async function syncArchive() {
+  async function syncArchive(quiet = false) {
     const prev = (await fb.get(AR()).catch(() => null))?.val() || null;
     if (S.phase === 'done' && S.official) {
       await fb.set(AR(), {
@@ -653,7 +657,7 @@ export async function initHost(ctx, slot) {
         endedAt: prev?.endedAt || fb.serverTimestamp(),
         winner: typeof S.winner === 'number' ? S.winner : null,
       });
-      toast('본선 결과를 통계에 저장했습니다');
+      if (!quiet) toast('본선 결과를 통계에 저장했습니다');
     } else if (prev) {
       await fb.remove(AR());
       toast('이 판의 결과를 통계에서 뺐습니다');
@@ -673,6 +677,49 @@ export async function initHost(ctx, slot) {
       if (S.official) await syncArchive();
     });
   }
+  // ---------- 경기 결과 ----------
+  async function saveMatch(m) {
+    let ok = false;
+    await withBusy(async () => {
+      if (S.phase !== 'done') throw new Error('경기 결과는 경매가 끝난 뒤에 입력할 수 있습니다');
+      const id = 'm' + Date.now().toString(36) + randomToken(2);
+      S.matches = { ...(S.matches || {}), [id]: { a: m.a, b: m.b, sa: m.sa, sb: m.sb, final: !!m.final, at: Date.now() } };
+      const w = m.sa > m.sb ? m.a : m.b;
+      const logs = [[`⚔️ 경기 결과${m.final ? ' (결승)' : ''}: ${teamName(S, m.a)} ${m.sa} : ${m.sb} ${teamName(S, m.b)}`, 'admin']];
+      if (m.final) {
+        S.winner = w;
+        logs.push([`🏆 우승: ${teamName(S, w)}`, 'admin']);
+      }
+      await commit(logs);
+      if (S.official) await syncArchive(true);
+      ok = true;
+      toast(m.final ? `🏆 ${teamName(S, w)} 우승으로 기록했습니다` : '경기 결과를 저장했습니다');
+    });
+    return ok;
+  }
+  async function deleteMatch(id) {
+    await withBusy(async () => {
+      const m = S.matches?.[id];
+      if (!m) return;
+      const next = { ...S.matches };
+      delete next[id];
+      S.matches = next;
+      const logs = [[`경기 기록 삭제: ${teamName(S, m.a)} ${m.sa} : ${m.sb} ${teamName(S, m.b)}${m.final ? ' (결승)' : ''}`, 'admin']];
+      // 지운 경기가 우승을 정한 결승이었고 다른 결승 기록이 없으면 우승도 미정으로
+      const w = m.sa > m.sb ? m.a : m.b;
+      if (m.final && S.winner === w && !Object.values(next).some((x) => x.final)) {
+        S.winner = null;
+        logs.push(['우승 팀 지정 취소 (결승 기록 삭제)', 'admin']);
+      }
+      await commit(logs);
+      if (S.official) await syncArchive(true);
+    });
+  }
+  ctx.matchApi = {
+    save: (m) => (active ? saveMatch(m) : (toast('이 탭은 진행 권한이 없습니다', 'error'), false)),
+    del: (id) => active && deleteMatch(id),
+  };
+
   async function deleteRoom() {
     if (!confirm(`방 ${roomId}를 완전히 삭제할까요?\n\n로그·채팅·셔플 기록이 모두 사라지고, 팀장·관전자 링크도 더 이상 열리지 않습니다.\n(본선으로 저장된 결과는 통계에 그대로 남습니다)`)) return;
     try {
@@ -1156,4 +1203,5 @@ export async function initHost(ctx, slot) {
   renderControls(true);
   renderGoldSelect();
   renderLinks();
+  ctx.emit('matchApi');
 }
