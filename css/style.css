@@ -632,3 +632,13 @@ body.on-data #roomInfo, body.on-data #presence { opacity: 0.5; }
 @media (max-width: 760px) { .pp-cmp-grid { grid-template-columns: 1fr; } .pp-log li { grid-template-columns: auto 1fr; } }
 .arc-matches { margin-top: 14px; background: var(--bg2); }
 td.nowrap { white-space: nowrap; }
+
+/* ---------- 관리 탭 ---------- */
+.admin-lock form { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.admin-lock label { display: inline-flex; gap: 8px; align-items: center; font-weight: 700; }
+.admin-lock input { min-width: 200px; }
+.admin-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-bottom: 14px; }
+.admin-bar label { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; white-space: nowrap; }
+.admin-bar select { min-width: 160px; }
+.admin-bar .danger { margin-left: auto; color: var(--bad); }
+.tab-admin { opacity: 0.75; }

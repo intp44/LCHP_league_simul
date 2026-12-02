@@ -124,7 +124,7 @@
     "archive": {
       ".read": "auth != null",
       "$aid": {
-        ".write": "auth != null && ((!data.exists() && newData.child('hostUid').val() === auth.uid && newData.child('roomId').isString() && $aid.beginsWith(newData.child('roomId').val() + '-') && root.child('rooms').child(newData.child('roomId').val()).child('meta/hostUid').val() === auth.uid) || (data.exists() && data.child('hostUid').val() === auth.uid && (!newData.exists() || newData.child('hostUid').val() === auth.uid)))",
+        ".write": "auth != null && ((!data.exists() && newData.child('hostUid').val() === auth.uid && newData.child('roomId').isString() && $aid.beginsWith(newData.child('roomId').val() + '-') && root.child('rooms').child(newData.child('roomId').val()).child('meta/hostUid').val() === auth.uid) || (data.exists() && data.child('hostUid').val() === auth.uid && (!newData.exists() || newData.child('hostUid').val() === auth.uid)) || (data.exists() && root.child('config/createPassword').exists() && root.child('adminProof').child(auth.uid).val() === root.child('config/createPassword').val() && (!newData.exists() || newData.child('hostUid').val() === data.child('hostUid').val())))",
         ".validate": "$aid.matches(/^[A-Za-z0-9]{4,12}-[0-9]{1,3}$/)"
       }
     },
@@ -169,6 +169,11 @@
       "$uid": {
         ".write": "auth != null && $uid === auth.uid",
         ".validate": "newData.val() === now && (!data.exists() || now - data.val() >= 3000)"
+      }
+    },
+    "adminProof": {
+      "$uid": {
+        ".write": "auth != null && $uid === auth.uid && (!newData.exists() || (newData.isString() && root.child('config/createPassword').exists() && newData.val() === root.child('config/createPassword').val()))"
       }
     }
   }

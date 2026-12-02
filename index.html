@@ -17,6 +17,7 @@
       <a href="#data" data-tab="data">📊 경매 데이터</a>
       <a href="#people" data-tab="people">👤 개인 데이터</a>
       <a href="#news" data-tab="news">📰 뉴스</a>
+      <a href="#admin" data-tab="admin" class="tab-admin">🛠 관리</a>
     </nav>
     <div class="room-info" id="roomInfo"></div>
     <div class="presence" id="presence"></div>
@@ -27,6 +28,7 @@
   </main>
   <main id="dataView" class="data-view hidden"></main>
   <main id="peopleView" class="data-view hidden"></main>
+  <main id="adminView" class="data-view hidden"></main>
   <main id="newsView" class="news-view hidden"></main>
 
   <div id="fx" class="fx" aria-hidden="true"></div>
@@ -98,7 +100,6 @@
         </section>
         <div id="roleSlot"></div>
         <section class="teams" id="teams"></section>
-        <section class="card matches-card hidden" id="matches"></section>
         <div id="roleSlotBottom"></div>
       </div>
       <div class="col-side">

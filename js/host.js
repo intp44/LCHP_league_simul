@@ -648,20 +648,23 @@ export async function initHost(ctx, slot) {
   const archiveId = () => `${roomId}-${S.game || 1}`;
   const AR = () => fb.ref(db, 'archive/' + archiveId());
   /** 본선 + 종료 상태면 보관함에 저장(덮어쓰기), 아니면 이 판의 보관 기록을 지운다 */
-  async function syncArchive(quiet = false) {
+  // allowRemove: 본선 체크를 끌 때만 통계 기록을 지운다 (되돌리기·다시 경매로는 지우지 않음)
+  async function syncArchive(quiet = false, allowRemove = false) {
     const prev = (await fb.get(AR()).catch(() => null))?.val() || null;
     if (S.phase === 'done' && S.official) {
       // Firebase 는 값이 비어 있는(undefined) 칸이 하나라도 있으면 저장을 거부하므로 먼저 걸러낸다 (예: 유찰 매물의 낙찰가)
       const clean = JSON.parse(JSON.stringify(buildArchive(S, roomId)));
+      // 경기 결과·우승 팀은 🛠 관리 탭에서 입력하므로, 이미 저장된 값이 있으면 그대로 둔다
+      if (prev?.matches) clean.matches = prev.matches;
       await fb.set(AR(), {
         ...clean,
         hostUid: uid,
         createdAt: ctx.meta.createdAt || null,
         endedAt: prev?.endedAt || fb.serverTimestamp(),
-        winner: typeof S.winner === 'number' ? S.winner : null,
+        winner: typeof prev?.winner === 'number' ? prev.winner : typeof S.winner === 'number' ? S.winner : null,
       });
       if (!quiet) toast('본선 결과를 통계에 저장했습니다');
-    } else if (prev) {
+    } else if (prev && allowRemove) {
       await fb.remove(AR());
       toast('이 판의 결과를 통계에서 뺐습니다');
     }
@@ -670,7 +673,7 @@ export async function initHost(ctx, slot) {
     await withBusy(async () => {
       S.official = !!on;
       await commit([[on ? '본선으로 지정 (종료 시 통계에 기록)' : '연습으로 변경 (통계에 기록 안 함)', 'admin']]);
-      if (S.phase === 'done') await syncArchive();
+      if (S.phase === 'done') await syncArchive(false, true);
     });
   }
   async function setWinner(v) {
@@ -756,7 +759,7 @@ export async function initHost(ctx, slot) {
       if (S.phase === 'bidding') S.paused = true;
       S.lastEvent = { id: eventId(), type: 'undo', text: h.label };
       await commit([[`되돌리기: ${h.label}`, 'undo']], { ['history/' + target.key]: null });
-      await syncArchive(); // 종료를 되돌렸으면 보관 기록도 뺀다
+      await syncArchive(); // 되돌려도 이미 저장된 통계 기록은 지우지 않음 (지우려면 본선 체크 해제)
     });
   }
 
@@ -856,11 +859,7 @@ export async function initHost(ctx, slot) {
         break;
       case 'done':
         b.push(`<p class="good">경매가 종료되었습니다. 모든 시드가 공개되었습니다.</p>`);
-        b.push(`<label class="winner-pick">🏆 내전 우승 팀
-          <select data-winner ${dis}>
-            <option value="">미정</option>
-            ${activeTeamIdx(S).map((i) => `<option value="${i}" ${S.winner === i ? 'selected' : ''}>${esc(teamName(S, i))} (${esc(S.teams[i].captain)})</option>`).join('')}
-          </select></label>`);
+        b.push(`<p class="muted small">⚔️ 경기 결과와 🏆 우승 팀은 상단 <b>🛠 관리</b> 탭에서 입력하세요. (방은 하루 뒤 자동 정리되지만 기록은 남습니다)</p>`);
         break;
     }
     b.push(`<label class="chk official-toggle ${S.official ? 'on' : ''}" title="본선으로 지정하면 경매가 끝날 때 결과가 데이터 탭 통계에 저장됩니다">
@@ -881,7 +880,7 @@ export async function initHost(ctx, slot) {
     if (!active) return;
     if (e.target.matches('[data-official]')) {
       const on = e.target.checked;
-      if (!on && S.phase === 'done' && !confirm('연습으로 바꾸면 이 판의 결과가 통계에서 빠집니다. 바꿀까요?')) {
+      if (!on && S.phase === 'done' && !confirm('연습으로 바꾸면 이 판의 결과가 경기 결과까지 통째로 통계에서 빠집니다. 바꿀까요?')) {
         e.target.checked = true;
         return;
       }

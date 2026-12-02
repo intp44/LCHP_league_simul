@@ -3,7 +3,6 @@ import * as fb from './firebase.js';
 import { esc, toast } from './model.js';
 import { computeStats } from './stats-calc.js';
 import { buildHeadlines } from './headlines.js';
-import { mountMatches } from './matches.js';
 
 const fmt = (n, d = 0) => (n == null || Number.isNaN(n) ? '—' : Number(n).toLocaleString('ko-KR', { maximumFractionDigits: d, minimumFractionDigits: d }));
 const pct = (r) => (r == null ? '—' : `${Math.round(r * 100)}%`);
@@ -54,8 +53,6 @@ const PLAYER_COLS = [
 export function createStats(session, root) {
   const { db, uid } = session;
   let archives = {};
-  let openMatch = null; // 경기 입력을 열어 둔 회차
-  let gameNo = new Map();
   let sortKey = 'avg';
   let sortDir = -1;
   let loaded = false;
@@ -85,7 +82,6 @@ export function createStats(session, root) {
   function render() {
     if (!loaded) return;
     const S = computeStats(archives);
-    gameNo = new Map(S.games.map((g) => [g.id, g.no]));
     const o = S.overview;
     if (!o.games) {
       root.innerHTML = `<section class="data-wrap"><div class="data-head"><h1>📊 <span class="grad">경매 데이터</span></h1></div>
@@ -227,88 +223,25 @@ export function createStats(session, root) {
         </section>
 
         <section class="card span-2">
-          <div class="card-head"><h2>📅 회차 기록</h2><span class="muted small">우승 팀은 그 경매의 진행자 브라우저에서만 바꿀 수 있습니다</span></div>
+          <div class="card-head"><h2>📅 회차 기록</h2><span class="muted small">경기 결과·우승 팀 입력은 🛠 관리 탭에서</span></div>
           <div class="table-scroll"><table class="dtable">
-            <thead><tr><th>회차</th><th>날짜</th><th>우승</th><th title="입력된 경기 수 (부전승 제외)">경기</th><th>총 거래</th><th>평균가</th><th>최고가 매물</th><th>1R 유찰</th><th>0골드</th><th>입찰 수</th><th>경매 시간</th><th></th></tr></thead>
+            <thead><tr><th>회차</th><th>날짜</th><th>우승</th><th title="입력된 경기 수 (부전승 제외)">경기</th><th>총 거래</th><th>평균가</th><th>최고가 매물</th><th>1R 유찰</th><th>0골드</th><th>입찰 수</th><th>경매 시간</th></tr></thead>
             <tbody>${S.games
               .slice()
               .reverse()
               .map((g) => {
-                const mine = g.hostUid === uid;
-                const win = mine
-                  ? `<select data-winner="${esc(g.id)}"><option value="">미정</option>${g.teams
-                      .map((t) => `<option value="${t.i}" ${g.winner === t.i ? 'selected' : ''}>${esc(t.name)} (${esc(t.captain)})</option>`)
-                      .join('')}</select>`
-                  : g.winnerName
-                    ? `🏆 ${esc(g.winnerName)}`
-                    : '<span class="muted">미정</span>';
+                const win = g.winnerName ? `🏆 ${esc(g.winnerName)}` : '<span class="muted">미정</span>';
                 return `<tr><td class="strong">${g.no}회차${g.scale !== 1 ? ` <span class="tag-manual" title="이 판의 금액은 ×${+g.scale.toFixed(2)} 환산해서 보여줍니다 (실제 금액 = 표시 ÷ ${+g.scale.toFixed(2)})">×${+g.scale.toFixed(2)}</span>` : ''}</td><td>${g.manual ? `${g.endedAt ? date(g.endedAt) : ''} <span class="tag-manual" title="사진으로 옮겨 넣은 기록: 입찰 과정·셔플 순서·유찰 정보 없음">사진 기록</span>` : date(g.endedAt)}</td><td>${win}</td><td>${g.matches || '<span class="muted">—</span>'}</td>
                   <td class="num">${fmt(g.total)}</td><td class="num">${fmt(g.avg)}</td>
                   <td>${g.top ? `${esc(g.top.name)} <span class="num gold">${fmt(g.top.price)}</span>` : '—'}</td>
                   <td>${g.manual ? '—' : g.unsold}</td><td>${g.random}</td><td>${g.manual ? '—' : g.bids}</td><td>${g.manual ? '—' : mins(g.dur)}</td>
-                  <td class="nowrap">${mine ? `<button class="btn sm ${openMatch === g.id ? 'primary' : ''}" data-open-matches="${esc(g.id)}" title="이 회차 경기 결과 입력">⚔️ 경기</button> <button class="btn sm ghost" data-del-archive="${esc(g.id)}" title="이 회차를 통계에서 뺍니다">빼기</button>` : ''}</td></tr>`;
+                  </tr>`;
               })
               .join('')}</tbody></table></div>
-          ${openMatch && archives[openMatch] ? `<div class="arc-matches card matches-card" id="arcMatches"></div>` : ''}
         </section>
       </div>
     </section>`;
-    mountArcMatches();
   }
-
-  // ---------- 회차 기록에서 경기 결과 입력 (그 회차 진행자 브라우저만) ----------
-  function arcState(a) {
-    const teams = [];
-    for (const t of arrOf(a.teams)) teams[t.i] = { name: t.name, captain: t.captain, active: true };
-    for (let i = 0; i < teams.length; i++) if (!teams[i]) teams[i] = { active: false };
-    const matches = {};
-    arrOf(a.matches).forEach((m, k) => (matches['m' + k] = { ...m, at: k }));
-    return { phase: 'done', teams, matches, winner: typeof a.winner === 'number' ? a.winner : null };
-  }
-  function mountArcMatches() {
-    const el = root.querySelector('#arcMatches');
-    if (!el) return;
-    const id = openMatch;
-    const a = archives[id];
-    const list = () => arrOf(archives[id]?.matches).map((m) => ({ a: m.a, b: m.b, sa: m.sa, sb: m.sb, final: !!m.final }));
-    const api = {
-      async save(m) {
-        const next = [...list(), { a: m.a, b: m.b, sa: m.sa, sb: m.sb, final: !!m.final }];
-        const upd = { matches: next };
-        if (m.final) upd.winner = m.sa > m.sb ? m.a : m.b;
-        try {
-          await fb.update(fb.ref(db, 'archive/' + id), upd);
-          toast(m.final ? '🏆 결승 결과와 우승 팀을 저장했습니다' : '경기 결과를 저장했습니다');
-          return true;
-        } catch (err) {
-          toast('저장 실패: ' + err.message, 'error');
-          return false;
-        }
-      },
-      async del(mid) {
-        const k = Number(String(mid).slice(1));
-        const cur = list();
-        const gone = cur[k];
-        if (!gone) return;
-        const next = cur.filter((_, j) => j !== k);
-        const upd = { matches: next.length ? next : null };
-        const w = gone.sa > gone.sb ? gone.a : gone.b;
-        if (gone.final && archives[id].winner === w && !next.some((x) => x.final)) upd.winner = null;
-        try {
-          await fb.update(fb.ref(db, 'archive/' + id), upd);
-          toast('경기 기록을 지웠습니다');
-        } catch (err) {
-          toast('삭제 실패: ' + err.message, 'error');
-        }
-      },
-    };
-    const mv = mountMatches(el, { editable: () => true, api: () => api });
-    mv.render(arcState(a), true);
-    const head = el.querySelector('.card-head h2');
-    if (head) head.textContent = `⚔️ ${S_games_no(id)}회차 경기 결과`;
-  }
-  const arrOf = (v) => (v == null ? [] : Array.isArray(v) ? v.filter((x) => x != null) : Object.values(v));
-  const S_games_no = (id) => gameNo.get(id) || '';
 
   function moneyMatchHtml(m) {
     if (!m.matchN) return '';
@@ -337,26 +270,6 @@ export function createStats(session, root) {
       render();
       return;
     }
-    const om = e.target.closest('[data-open-matches]');
-    if (om) {
-      openMatch = openMatch === om.dataset.openMatches ? null : om.dataset.openMatches;
-      render();
-      if (openMatch) root.querySelector('#arcMatches')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      return;
-    }
-    const del = e.target.closest('[data-del-archive]');
-    if (del && confirm('이 회차를 통계에서 뺄까요? (되돌릴 수 없습니다)')) {
-      fb.remove(fb.ref(db, 'archive/' + del.dataset.delArchive)).catch((err) => toast('실패: ' + err.message, 'error'));
-    }
   });
-  root.addEventListener('change', (e) => {
-    const sel = e.target.closest('[data-winner]');
-    if (!sel) return;
-    const v = sel.value === '' ? null : Number(sel.value);
-    fb.set(fb.ref(db, `archive/${sel.dataset.winner}/winner`), v)
-      .then(() => toast(v === null ? '우승 팀을 미정으로 바꿨습니다' : '우승 팀을 저장했습니다'))
-      .catch((err) => toast('저장 실패: ' + err.message, 'error'));
-  });
-
   return { render };
 }
