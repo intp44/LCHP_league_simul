@@ -14,7 +14,7 @@ import {
   currentHigh,
 } from './model.js';
 import { serverNow, onValue, ref } from './firebase.js';
-import { computeStats } from './stats-calc.js';
+import { computeStats, gameScale } from './stats-calc.js';
 import { mountMatches } from './matches.js';
 
 const $ = (id) => document.getElementById(id);
@@ -70,9 +70,10 @@ export function createView(ctx) {
     if (!h || (!h.sold && !h.decided)) return `<span class="hist-chip new">✨ 첫 출전</span>`;
     const last = h.hist.filter((x) => !x.random).slice(-1)[0];
     const chips = [`<span class="hist-chip">본선 ${h.apps}회</span>`];
-    if (h.avg != null) chips.push(`<span class="hist-chip">평균 <b>${Math.round(h.avg)}</b></span>`);
-    if (h.max != null) chips.push(`<span class="hist-chip">최고 <b>${h.max}</b></span>`);
-    if (last) chips.push(`<span class="hist-chip">지난번 <b>${last.price}</b></span>`);
+    const conv = ' title="1000골드 기준으로 환산한 역대 몸값"';
+    if (h.avg != null) chips.push(`<span class="hist-chip"${conv}>평균 <b>${Math.round(h.avg)}</b></span>`);
+    if (h.max != null) chips.push(`<span class="hist-chip"${conv}>최고 <b>${h.max}</b></span>`);
+    if (last) chips.push(`<span class="hist-chip"${conv}>지난번 <b>${last.price}</b></span>`);
     if (h.winRate != null) chips.push(`<span class="hist-chip">우승률 <b>${pct(h.winRate)}</b> <small>${h.wins}/${h.decided}</small></span>`);
     if (h.matchRate != null) chips.push(`<span class="hist-chip">경기 승률 <b>${pct(h.matchRate)}</b> <small>${h.mw}승 ${h.ml}패</small></span>`);
     if (h.r1UnsoldRate != null && h.r1UnsoldRate > 0) chips.push(`<span class="hist-chip">1R 유찰 <b>${pct(h.r1UnsoldRate)}</b></span>`);
@@ -106,11 +107,13 @@ export function createView(ctx) {
       const avgP = histP.get(String(playerName(S, c.pid)).trim())?.avg;
       if (c.high) {
         const t = c.high.team;
-        const diff = avgP != null ? Math.round(c.high.amount - avgP) : null;
+        // 역대 평균은 1000골드 기준이라 지금 입찰가도 이 방의 환산 비율로 바꿔서 비교
+        const k = gameScale({ teams: S.teams.filter((x) => x && x.active !== false) });
+        const diff = avgP != null ? Math.round(c.high.amount * k - avgP) : null;
         const cmp =
           diff == null
             ? ''
-            : `<div class="vs-avg ${diff > 0 ? 'up' : diff < 0 ? 'down' : ''}">${diff === 0 ? '평균가와 같음' : `평균보다 ${diff > 0 ? '+' : '−'}${Math.abs(diff)}`}</div>`;
+            : `<div class="vs-avg ${diff > 0 ? 'up' : diff < 0 ? 'down' : ''}">${diff === 0 ? '평균가와 같음' : `${k !== 1 ? '1000G 환산 시 ' : ''}평균보다 ${diff > 0 ? '+' : '−'}${Math.abs(diff)}`}</div>`;
         $('stBid').innerHTML = `<div class="st-label">최고 입찰</div>
           <div class="bid-line"><span class="team-chip" style="--tc:${TEAM_COLORS[t]}">${esc(teamName(S, t))}</span>
           <span class="amt">${c.high.amount}</span><span class="unit">골드</span></div>${cmp}`;

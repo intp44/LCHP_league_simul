@@ -99,7 +99,7 @@ export function createPeople(session, root) {
       ${k('결승 진출', `${A.finals}<small>회</small>`, A.finW + A.finL ? `결승 ${wl(A.finW, A.finL)}` : '')}
       ${k('세트 득실', `${A.sf - A.sa > 0 ? '+' : ''}${A.sf - A.sa}`, `${A.sf}세트 따고 ${A.sa}세트 내줌`)}
       ${k('최장 연승', `${st.best}<small>연승</small>`, st.now > 0 ? `지금 ${st.now}연승 중 🔥` : st.now < 0 ? `지금 ${-st.now}연패 중` : '')}
-      ${k('평균 몸값', fmt(A.avgPrice), A.prices.length ? `경매 낙찰 ${A.prices.length}회` : '팀장이거나 낙찰 기록 없음')}
+      ${k('평균 몸값 <small class="muted">1000G 기준</small>', fmt(A.avgPrice), A.prices.length ? `경매 낙찰 ${A.prices.length}회` : '팀장이거나 낙찰 기록 없음')}
     </div>`;
   }
 

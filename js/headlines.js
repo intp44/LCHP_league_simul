@@ -1,4 +1,5 @@
 // 자동 속보: 본선 보관함에서 기삿거리를 찾아 미리 써둔 문장 틀에 끼워 넣는다 (LLM 없음).
+import { toStdArchives } from './stats-calc.js';
 // 같은 회차에는 항상 같은 문장이 나오도록 회차 id 로 문장 틀을 고른다.
 
 const arr = (v) => (v == null ? [] : Array.isArray(v) ? v.filter((x) => x != null) : Object.values(v));
@@ -45,7 +46,8 @@ const T = {
  * archives: Firebase archive 객체, stats: computeStats 결과
  * 반환: [{icon, html, tag}] — 가장 최근 회차 소식이 먼저
  */
-export function buildHeadlines(archives, stats, max = 8) {
+export function buildHeadlines(rawArchives, stats, max = 8) {
+  const archives = toStdArchives(rawArchives); // 골드는 1000골드 기준 환산
   const games = Object.entries(archives || {})
     .map(([id, a]) => ({ id, ...a, teams: arr(a.teams).map((t) => ({ ...t, members: arr(t.members) })), lots: arr(a.lots).map((l) => ({ ...l, bids: arr(l.bids) })) }))
     .filter((g) => g.teams.length)

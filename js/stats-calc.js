@@ -28,7 +28,47 @@ export function parseLanes(memo) {
 }
 
 /** archives: Firebase 에서 읽은 archive 객체 그대로 ({id: {...}}) */
-export function computeStats(archives) {
+/**
+ * 1000골드 기준 환산: 그 판 팀들의 시작 골드 "중간값"을 1000으로 보고 모든 금액을 같은 비율로 바꾼다.
+ *   예) 시작 골드 480·490·500·510·520 → 중간값 500 → ×2 / 700 평균 대회 → ×1.43 / 1500 → ×0.67
+ * 새로 저장되는 기록은 진행자 브라우저가 저장할 때 이미 환산해서 넣는다(goldBase: 1000 표시).
+ * goldBase 표시가 없는 예전 기록은 읽을 때 같은 방식으로 환산한다.
+ */
+export const STD_GOLD = 1000;
+const median = (xs) => {
+  const v = xs.slice().sort((a, b) => a - b);
+  const m = v.length >> 1;
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+};
+export function gameScale(g) {
+  if (g?.goldBase === STD_GOLD) return 1; // 이미 환산된 기록
+  const golds = arr(g?.teams).map((t) => Number(t?.startGold)).filter((x) => x > 0);
+  return golds.length ? STD_GOLD / median(golds) : 1;
+}
+/** 기록 하나를 1000골드 기준으로 바꾼 사본 (원래 시작 골드는 rawStartGold 로 남김) */
+export function toStdArchive(a) {
+  if (!a || a.goldBase === STD_GOLD) return a;
+  const k = gameScale(a);
+  const r = (x) => (typeof x === 'number' ? Math.round(x * k) : x);
+  const lots = Array.isArray(a.lots)
+    ? a.lots.map((l) => l && { ...l, price: r(l.price), bids: arr(l.bids).map((b) => ({ ...b, amount: r(b.amount) })) })
+    : Object.fromEntries(Object.entries(a.lots || {}).map(([lk, l]) => [lk, l && { ...l, price: r(l.price), bids: arr(l.bids).map((b) => ({ ...b, amount: r(b.amount) })) }]));
+  return {
+    ...a,
+    goldBase: STD_GOLD,
+    goldScale: Math.round(k * 10000) / 10000,
+    teams: arr(a.teams).map((t) => ({ ...t, rawStartGold: t.startGold, startGold: r(t.startGold), endGold: r(t.endGold), members: arr(t.members).map((m) => ({ ...m, price: r(m.price) })) })),
+    lots,
+  };
+}
+export function toStdArchives(archives) {
+  const out = {};
+  for (const [id, a] of Object.entries(archives || {})) out[id] = toStdArchive(a);
+  return out;
+}
+
+export function computeStats(rawArchives) {
+  const archives = toStdArchives(rawArchives);
   const games = Object.entries(archives || {})
     .map(([id, a]) => ({ id, ...a, teams: arr(a.teams).map((t) => ({ ...t, members: arr(t.members) })), lots: arr(a.lots).map((l) => ({ ...l, bids: arr(l.bids) })) }))
     .filter((g) => g.teams.length)
@@ -196,6 +236,7 @@ export function computeStats(archives) {
       roomId: g.roomId,
       hostUid: g.hostUid,
       endedAt: g.endedAt,
+      scale: g.goldScale || 1, // 1000골드 기준 환산 배율
       manual: !!g.manual, // 사진으로 옮겨 넣은 판 (입찰 과정·순서 정보 없음)
       teams: g.teams.map((t, k) => ({ i: t.i, name: t.name, captain: t.captain, spent: teamSpent[k] })),
       total: sum(soldPrices),

@@ -31,7 +31,7 @@ import {
   toast,
 } from './model.js';
 import { generateSeed, sha256Hex, shuffleWithSeed, assignWithSeed } from './shuffle.js';
-import { computeStats, recommendGold } from './stats-calc.js';
+import { computeStats, recommendGold, toStdArchive } from './stats-calc.js';
 
 const MY_ROOMS_KEY = 'auction-my-rooms';
 
@@ -120,7 +120,8 @@ export function buildArchive(S, roomId) {
     .filter((m) => typeof m.a === 'number' && typeof m.b === 'number')
     .sort((a, b) => (a.at || 0) - (b.at || 0))
     .map((m) => ({ a: m.a, b: m.b, sa: m.sa, sb: m.sb, final: !!m.final }));
-  return { v: 1, roomId, game: S.game || 1, teams, players, order1: S.orders.r1 || [], order2: S.orders.r2 || [], lots, noslot, matches };
+  // 경매는 입력한 골드 그대로 진행하고, 통계용 기록은 시작 골드 중간값 = 1000 기준으로 환산해서 저장
+  return toStdArchive({ v: 1, roomId, game: S.game || 1, teams, players, order1: S.orders.r1 || [], order2: S.orders.r2 || [], lots, noslot, matches });
 }
 
 export async function initHost(ctx, slot) {
@@ -1024,7 +1025,7 @@ export async function initHost(ctx, slot) {
       const filled = d.players.filter((p) => p.name).length;
       const capN = Math.min(MEMBERS_PER_TEAM, Math.ceil(Math.max(1, filled) / caps.length));
       const playing = Math.min(filled || caps.length * MEMBERS_PER_TEAM, capN * caps.length);
-      lastRecs = recommendGold(caps, histPlayers, playing, { base: START_GOLD, step: BID_STEP });
+      lastRecs = recommendGold(caps, histPlayers, playing, { base: START_GOLD, step: BID_STEP }); // 1000골드 기준
       box.classList.remove('hidden');
       box.innerHTML = `<span class="rg-title">💡 추천 시작 골드</span>
         ${lastRecs

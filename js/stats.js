@@ -101,7 +101,7 @@ export function createStats(session, root) {
     <section class="data-wrap">
       <div class="data-head">
         <h1>📊 <span class="grad">경매 데이터</span></h1>
-        <p class="muted">본선 ${o.games}회 · 참가자 ${o.players}명 기준${o.decided < o.games ? ` · 우승 팀 입력 ${o.decided}회` : ''}</p>
+        <p class="muted">본선 ${o.games}회 · 참가자 ${o.players}명 기준${o.decided < o.games ? ` · 우승 팀 입력 ${o.decided}회` : ''}${S.games.some((g) => g.scale !== 1) ? ' · <span title="판마다 시작 골드가 달라서, 가장 적게 시작한 팀을 1000골드로 맞춰 환산했습니다 (예: 500 시작 판은 ×2)">💱 금액은 1000골드 기준 환산</span>' : ''}</p>
       </div>
 
       ${(() => {
@@ -238,7 +238,7 @@ export function createStats(session, root) {
                   : g.winnerName
                     ? `🏆 ${esc(g.winnerName)}`
                     : '<span class="muted">미정</span>';
-                return `<tr><td class="strong">${g.no}회차</td><td>${g.manual ? `${g.endedAt ? date(g.endedAt) : ''} <span class="tag-manual" title="사진으로 옮겨 넣은 기록: 입찰 과정·셔플 순서·유찰 정보 없음">사진 기록</span>` : date(g.endedAt)}</td><td>${win}</td><td>${g.matches || '<span class="muted">—</span>'}</td>
+                return `<tr><td class="strong">${g.no}회차${g.scale !== 1 ? ` <span class="tag-manual" title="이 판의 금액은 ×${+g.scale.toFixed(2)} 환산해서 보여줍니다 (실제 금액 = 표시 ÷ ${+g.scale.toFixed(2)})">×${+g.scale.toFixed(2)}</span>` : ''}</td><td>${g.manual ? `${g.endedAt ? date(g.endedAt) : ''} <span class="tag-manual" title="사진으로 옮겨 넣은 기록: 입찰 과정·셔플 순서·유찰 정보 없음">사진 기록</span>` : date(g.endedAt)}</td><td>${win}</td><td>${g.matches || '<span class="muted">—</span>'}</td>
                   <td class="num">${fmt(g.total)}</td><td class="num">${fmt(g.avg)}</td>
                   <td>${g.top ? `${esc(g.top.name)} <span class="num gold">${fmt(g.top.price)}</span>` : '—'}</td>
                   <td>${g.manual ? '—' : g.unsold}</td><td>${g.random}</td><td>${g.manual ? '—' : g.bids}</td><td>${g.manual ? '—' : mins(g.dur)}</td>

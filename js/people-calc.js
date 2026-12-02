@@ -5,7 +5,10 @@ const arr = (v) => (v == null ? [] : Array.isArray(v) ? v.filter((x) => x != nul
 const key = (n) => String(n || '').trim();
 const pairKey = (x, y) => (x < y ? `${x}\u0000${y}` : `${y}\u0000${x}`);
 
-export function computePeople(archives) {
+import { toStdArchives } from './stats-calc.js';
+
+export function computePeople(rawArchives) {
+  const archives = toStdArchives(rawArchives); // 몸값은 1000골드 기준 환산
   const games = Object.entries(archives || {})
     .map(([id, a]) => ({ id, ...a, teams: arr(a.teams).map((t) => ({ ...t, members: arr(t.members) })) }))
     .filter((g) => g.teams.length)
