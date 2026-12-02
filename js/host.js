@@ -651,8 +651,10 @@ export async function initHost(ctx, slot) {
   async function syncArchive(quiet = false) {
     const prev = (await fb.get(AR()).catch(() => null))?.val() || null;
     if (S.phase === 'done' && S.official) {
+      // Firebase 는 값이 비어 있는(undefined) 칸이 하나라도 있으면 저장을 거부하므로 먼저 걸러낸다 (예: 유찰 매물의 낙찰가)
+      const clean = JSON.parse(JSON.stringify(buildArchive(S, roomId)));
       await fb.set(AR(), {
-        ...buildArchive(S, roomId),
+        ...clean,
         hostUid: uid,
         createdAt: ctx.meta.createdAt || null,
         endedAt: prev?.endedAt || fb.serverTimestamp(),

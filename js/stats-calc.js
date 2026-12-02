@@ -49,7 +49,7 @@ export function gameScale(g) {
 export function toStdArchive(a) {
   if (!a || a.goldBase === STD_GOLD) return a;
   const k = gameScale(a);
-  const r = (x) => (typeof x === 'number' ? Math.round(x * k) : x);
+  const r = (x) => (typeof x === 'number' ? Math.round(x * k) : x ?? null);
   const lots = Array.isArray(a.lots)
     ? a.lots.map((l) => l && { ...l, price: r(l.price), bids: arr(l.bids).map((b) => ({ ...b, amount: r(b.amount) })) })
     : Object.fromEntries(Object.entries(a.lots || {}).map(([lk, l]) => [lk, l && { ...l, price: r(l.price), bids: arr(l.bids).map((b) => ({ ...b, amount: r(b.amount) })) }]));
