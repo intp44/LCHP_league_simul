@@ -630,3 +630,5 @@ body.on-data #roomInfo, body.on-data #presence { opacity: 0.5; }
 .linkish:hover { color: var(--accent2); }
 .people .good { color: var(--good); } .people .bad { color: var(--bad); }
 @media (max-width: 760px) { .pp-cmp-grid { grid-template-columns: 1fr; } .pp-log li { grid-template-columns: auto 1fr; } }
+.arc-matches { margin-top: 14px; background: var(--bg2); }
+td.nowrap { white-space: nowrap; }
