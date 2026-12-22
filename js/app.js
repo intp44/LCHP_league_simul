@@ -14,6 +14,7 @@ import { initCaptain } from './captain.js';
 import { createStats } from './stats.js';
 import { createPeople } from './people.js';
 import { createAdmin } from './admin.js';
+import { createTiers } from './tiers.js';
 import { createNews } from './news.js';
 
 const params = new URLSearchParams(location.search);
@@ -125,15 +126,16 @@ async function main_() {
 
 // 상단 탭: 경매(기본) / 데이터(#data) / 뉴스(#news). 경매방 연결은 탭을 바꿔도 계속 유지된다.
 function setupTabs(session) {
-  const views = { data: document.getElementById('dataView'), people: document.getElementById('peopleView'), admin: document.getElementById('adminView'), news: document.getElementById('newsView') };
+  const views = { data: document.getElementById('dataView'), people: document.getElementById('peopleView'), admin: document.getElementById('adminView'), tiers: document.getElementById('tiersView'), news: document.getElementById('newsView') };
   const made = {};
   const apply = () => {
-    const tab = { '#data': 'data', '#people': 'people', '#news': 'news', '#admin': 'admin' }[location.hash] || 'auction';
+    const tab = { '#data': 'data', '#people': 'people', '#news': 'news', '#admin': 'admin', '#tiers': 'tiers' }[location.hash] || 'auction';
     main.classList.toggle('hidden', tab !== 'auction');
     for (const [k, el] of Object.entries(views)) el?.classList.toggle('hidden', tab !== k); // 캐시된 옛 index.html 에는 없는 칸이 있을 수 있음
     document.querySelectorAll('#topTabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
     document.body.classList.toggle('on-data', tab !== 'auction');
     if (tab === 'data' && !made.data) made.data = createStats(session, views.data);
+    if (tab === 'tiers' && !made.tiers && views.tiers) made.tiers = createTiers(session, views.tiers);
     if (tab === 'admin' && !made.admin && views.admin) made.admin = createAdmin(session, views.admin);
     if (tab === 'people' && !made.people && views.people) made.people = createPeople(session, views.people);
     if (tab === 'news' && !made.news) made.news = createNews(session, views.news);

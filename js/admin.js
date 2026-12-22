@@ -1,5 +1,5 @@
-// 🛠 관리 탭: 방 만들기 비밀번호를 아는 사람만 통계 기록(경기 결과·우승 팀·회차 삭제)을 고칠 수 있다.
-// 비밀번호는 adminProof/{내 uid} 에 한 번 써서 증명한다 (규칙이 config/createPassword 와 같을 때만 쓰기를 허락, 아무도 못 읽음).
+// 🛠 관리 탭: 관리자 비밀번호(config/adminPassword)를 아는 사람만 통계 기록(경기 결과·우승 팀·회차 삭제)을 고칠 수 있다.
+// 비밀번호는 adminProof/{내 uid} 에 한 번 써서 증명한다 (규칙이 config/adminPassword 와 같을 때만 쓰기를 허락, 아무도 못 읽음).
 // 비밀번호를 콘솔에서 바꾸면 예전 증명은 자동으로 무효가 된다.
 import * as fb from './firebase.js';
 import { esc, toast } from './model.js';
@@ -63,10 +63,10 @@ export function createAdmin(session, root) {
   function render() {
     if (!unlocked) {
       root.innerHTML = `<section class="data-wrap admin">
-        <div class="data-head"><h1>🛠 <span class="grad">관리</span></h1><p class="muted">경기 결과·우승 팀 입력, 회차 삭제 — 방 만들기 비밀번호가 필요합니다</p></div>
+        <div class="data-head"><h1>🛠 <span class="grad">관리</span></h1><p class="muted">경기 결과·우승 팀 입력, 회차 삭제 — 관리자 비밀번호가 필요합니다</p></div>
         <section class="card admin-lock">
           <form data-unlock>
-            <label>비밀번호 <input type="password" name="pw" autocomplete="current-password" required /></label>
+            <label>관리자 비밀번호 <input type="password" name="pw" autocomplete="current-password" required /></label>
             <button class="btn primary" type="submit">잠금 해제</button>
           </form>
           <p class="muted small">한 번 풀면 이 브라우저에서는 계속 열려 있어요. 다른 기기에서도 비밀번호만 알면 관리할 수 있습니다.</p>
